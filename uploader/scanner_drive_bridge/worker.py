@@ -277,7 +277,7 @@ class Worker:
             logger.warning("file %s awaiting delivery verification", path.name)
             return
 
-        if record.attempts == 0:
+        if record.attempts == 0 and record.retry_failures == 0:
             self._attempt_upload(path, record)
 
     def _attempt_upload_for_record(self, record: FileRecord) -> None:
@@ -358,25 +358,25 @@ class Worker:
             logger.info("kept local file %s (DELETE_AFTER_UPLOAD=false)", path.name)
 
     def _handle_upload_failure(self, record: FileRecord, exc: Exception) -> None:
-        attempts_next = record.attempts + 1
+        failure_count = record.retry_failures + 1
         backoff = self._config.retry_backoff_seconds
-        delay = backoff[min(attempts_next - 1, len(backoff) - 1)]
+        delay = backoff[min(failure_count - 1, len(backoff) - 1)]
         self.last_error = str(exc)
 
-        if attempts_next == len(backoff) + 1:
+        if failure_count == len(backoff) + 1:
             logger.error(
-                "permanent upload failure file=%s after %d attempts, will keep retrying every %ss error=%s",
-                record.original_name, attempts_next - 1, delay, exc,
+                "permanent upload failure file=%s after %d failures, will keep retrying every %ss error=%s",
+                record.original_name, failure_count, delay, exc,
             )
-        elif attempts_next > len(backoff) + 1:
+        elif failure_count > len(backoff) + 1:
             logger.error(
                 "upload still failing file=%s attempt=%d retry_in=%ss error=%s",
-                record.original_name, attempts_next, delay, exc,
+                record.original_name, failure_count, delay, exc,
             )
         else:
             logger.warning(
                 "upload failed attempt=%d retry_in=%ss file=%s error=%s",
-                attempts_next, delay, record.original_name, exc,
+                failure_count, delay, record.original_name, exc,
             )
         self._state.schedule_retry(record.sha256, delay, str(exc), self._clock())
 

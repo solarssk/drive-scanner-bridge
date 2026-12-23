@@ -53,6 +53,7 @@ class FileRecord:
     size: int
     state: str
     attempts: int
+    retry_failures: int
     next_retry_at: float
     last_error: Optional[str]
     uploaded_name: Optional[str]
@@ -92,8 +93,11 @@ class StateStore:
         )
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(files)")}
         with self._conn:
+            self._conn.execute("BEGIN")
+            if "retry_failures" not in columns:
+                self._conn.execute("ALTER TABLE files ADD COLUMN retry_failures INTEGER NOT NULL DEFAULT 0")
+                self._conn.execute("UPDATE files SET retry_failures = attempts WHERE state = ?", (STATE_PENDING,))
             if "destination" not in columns:
-                self._conn.execute("BEGIN")
                 self._conn.execute("ALTER TABLE files ADD COLUMN destination TEXT")
                 self._conn.execute("ALTER TABLE files ADD COLUMN upload_name TEXT")
                 self._conn.execute("ALTER TABLE files ADD COLUMN account_key TEXT")
@@ -152,7 +156,8 @@ class StateStore:
         self._conn.execute(
             """
             UPDATE files
-            SET state = ?, uploaded_name = ?, uploaded_file_id = ?, last_error = NULL, updated_at = ?
+            SET state = ?, uploaded_name = ?, uploaded_file_id = ?,
+                last_error = NULL, updated_at = ?, retry_failures = 0
             WHERE sha256 = ?
             """,
             (STATE_UPLOADED, uploaded_name, uploaded_file_id, now, sha256),
@@ -163,7 +168,7 @@ class StateStore:
         self._conn.execute(
             """
             UPDATE files
-            SET state = ?, next_retry_at = ?, last_error = ?, updated_at = ?
+            SET state = ?, next_retry_at = ?, last_error = ?, updated_at = ?, retry_failures = retry_failures + 1
             WHERE sha256 = ?
             """,
             (STATE_PENDING, now + delay_seconds, error, now, sha256),
@@ -201,7 +206,7 @@ class StateStore:
     def counts(self, now: Optional[float] = None) -> dict:
         pending = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_PENDING,)).fetchone()[0]
         failed = self._conn.execute(
-            "SELECT COUNT(*) FROM files WHERE state = ? AND attempts > 0", (STATE_PENDING,)
+            "SELECT COUNT(*) FROM files WHERE state = ? AND retry_failures > 0", (STATE_PENDING,)
         ).fetchone()[0]
         uploading = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_UPLOADING,)).fetchone()[0]
         uploaded = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_UPLOADED,)).fetchone()[0]

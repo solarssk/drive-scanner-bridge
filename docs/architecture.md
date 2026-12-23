@@ -200,6 +200,9 @@ A local read failure before sending or an authentication rejection triggers back
 
 "Permanent" means "an operator should look at this", not "the service stopped trying".
 The last interval repeats for as long as the problem lasts.
+SQLite stores the failure count separately from upload attempts. A failed
+hash read advances the delay across restarts without recording a new upload
+attempt. Confirmed delivery resets the failure count.
 
 ## The scanner side
 

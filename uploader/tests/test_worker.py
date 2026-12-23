@@ -728,6 +728,7 @@ def test_attempt_committed_before_send_and_reused_after_midnight(make_config):
     assert client.upload_calls == [name]
     assert client.destinations == [config.synology_destination]
     assert state.get(digest).attempts == 2
+    assert state.get(digest).retry_failures == 0
     state.close()
 
 
@@ -845,4 +846,36 @@ def test_local_open_failure_retries_without_checking_drive(make_config, monkeypa
     assert client.listings == []
     assert state.get(digest).state == "uploaded"
     assert not path.exists()
+    state.close()
+
+
+def test_unreadable_retry_advances_backoff_across_restart(make_config, caplog):
+    config = make_config()
+    path = config.incoming_dir / "locked.pdf"
+    path.write_bytes(b"locked")
+    digest = _sha(b"locked")
+    client = FakeSynologyClient(upload_outcomes=[UploadRejected("session expired")])
+    worker, state, clock = _build_worker(config, client)
+    worker._handle_new_stable_file(path)
+    path.unlink()
+    for index, delay in enumerate([5, 15, 30, 60, 300, 300, 300]):
+        if index == 3:
+            state.close()
+            worker, state, _ = _build_worker(config, client, clock)
+            worker.startup()
+        record = state.get(digest)
+        assert record.next_retry_at == clock.now + delay
+        assert record.attempts == 1
+        clock.advance(delay)
+        worker._loop_once()
+
+    assert caplog.text.count("permanent upload failure") == 1
+    assert "upload still failing" in caplog.text
+    assert client.upload_calls == [path.name]
+    path.write_bytes(b"locked")
+    clock.advance(300)
+    worker._loop_once()
+    assert state.get(digest).state == "uploaded"
+    assert state.get(digest).attempts == 2
+    assert state.get(digest).retry_failures == 0
     state.close()
