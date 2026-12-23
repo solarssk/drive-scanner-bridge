@@ -31,7 +31,7 @@ cd "$work"
 for port in 445 139; do
   python3 -c 'import sys; sys.stdout.buffer.write(sys.argv[1].encode() + bytes(range(256)) * 769)' "$port" > scan.bin
   timeout 30 smbclient //server/scans -I "$address" -p "$port" \
-    --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
+    --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
 done
 status=$(timeout 60 docker wait "$container")
 [[ "$status" == 0 ]]
