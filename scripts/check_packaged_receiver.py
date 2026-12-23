@@ -53,8 +53,11 @@ def respond(request, **kwargs):
 def check():
     assert (os.geteuid(), os.getegid()) == (1048, 100)
     config = Config.from_env()
-    # Synthetic admission is confined to this unshipped harness.
-    result = main([], admit=lambda offer, packet: 29)
+    if sys.argv[2:] == ["--authenticated"]:
+        result = main(["receiver"])
+    else:
+        # Only the legacy transport test injects a synthetic decision.
+        result = main([], admit=lambda offer, packet: 29)
     assert result == 0
     assert received == expected
     with closing(StateStore(config.state_db_path)) as state:

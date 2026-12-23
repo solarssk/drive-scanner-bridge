@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import signal
 import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Optional
 
-from .config import Config, ConfigError, ScannerNetwork
+from .config import Config, ConfigError, ScannerNetwork, receiver_settings
 from .health import failure_reason
 from .scanner import StabilityTracker
 from .smb1_server import SMB1Server
+from .smb1_server.auth import AuthenticatedHandler, credentials
 from .smb1_server.handler import ScannerHandler
 from .smb1_server.negotiate import Negotiation
 from .state import StateStore
@@ -69,17 +71,29 @@ def main(
         return run_healthcheck()
 
     try:
-        config = Config.from_env()
         receiver = None
-        if admit is not None:
+        password = None
+        if argv == ["receiver"]:
             network = ScannerNetwork.from_env()
-            receiver = SMB1Server(network, ScannerHandler(config.incoming_dir, "printshare", admit))
+            config, password = receiver_settings()
+            receiver = SMB1Server(network, AuthenticatedHandler(config.incoming_dir, secrets.token_bytes(16)))
+        else:
+            config = Config.from_env()
+            if admit is not None:
+                network = ScannerNetwork.from_env()
+                receiver = SMB1Server(network, ScannerHandler(config.incoming_dir, "printshare", admit))
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 1
 
     _configure_logging(config.log_level)
     with ExitStack() as resources:
+        if password is not None:
+            try:
+                resources.enter_context(credentials(password))
+            except (ConfigError, OSError):
+                print("configuration error: check receiver dependencies and scanner password file", file=sys.stderr)
+                return 1
         worker = _build_worker(config, resources)
 
         def _handle_signal(signum, _frame):

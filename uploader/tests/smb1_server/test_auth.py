@@ -1,0 +1,76 @@
+"""Private, offline tests. No authentication data from scanners or live accounts."""
+
+import os
+from io import BytesIO
+from pathlib import Path
+from struct import pack
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from scanner_drive_bridge.config import ConfigError
+from scanner_drive_bridge.smb1_server import auth
+from scanner_drive_bridge.smb1_server.errors import ProtocolError
+from scanner_drive_bridge.smb1_server.framing import Transport, encode_message
+from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks
+
+FLAGS = 0x4800
+
+
+def offer(flags=FLAGS):
+    return encode_blocks(Header(0x72, flags2=flags), [Block(0x72, b"", b"\x02NT LM 0.12\0")])
+
+
+def setup(uid=0, size=1, flags=FLAGS):
+    words = pack("<14xH8x", size)
+    return encode_blocks(Header(0x73, flags2=flags, uid=uid), [Block(0x73, words, b"x")])
+
+
+@pytest.mark.parametrize("flags", [0, 0x4000, FLAGS | 0x10])
+def test_refuse_non_extended_or_required_signing(flags):
+    _, accepted = auth._offer(offer(flags), bytes(16))
+    assert not accepted
+
+
+@pytest.mark.parametrize("packet", [setup(2), setup(size=0), setup(size=2), setup(flags=0), setup() + b"x"])
+def test_require_complete_session_request(packet):
+    with pytest.raises(ProtocolError):
+        auth._request(packet, 0)
+
+
+@pytest.mark.parametrize("password", ["", "a:b", "a\0b", "a\nb", "a\u2028b"])
+def test_reject_ambiguous_store_entries(password):
+    with pytest.raises(ConfigError):
+        with auth.credentials(password):
+            pytest.fail("invalid secret accepted")
+
+
+def test_private_store_lifetime(monkeypatch):
+    monkeypatch.setenv("LM_COMPAT_LEVEL", "3")
+    monkeypatch.delenv("NTLM_USER_FILE", raising=False)
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: object())
+    monkeypatch.setattr(auth, "_acceptor", lambda _: None)
+    with auth.credentials("synthetic-test"):
+        path = Path(os.environ["NTLM_USER_FILE"])
+        assert path.stat().st_mode & 0o077 == 0
+        assert os.environ["LM_COMPAT_LEVEL"] == "5"
+    assert not path.exists()
+    assert "NTLM_USER_FILE" not in os.environ
+    assert os.environ["LM_COMPAT_LEVEL"] == "3"
+
+
+@pytest.mark.parametrize("principal", ["", "other", "OTHER\\prt01", "prt01\0other", "prt01\0\0"])
+def test_refuse_other_principals(monkeypatch, tmp_path, principal):
+    source = BytesIO(encode_message(offer()) + encode_message(setup()))
+    client = Mock()
+    client.recv.side_effect = source.read
+    ctx = Mock(complete=True, mech="ntlm", initiator_name=principal)
+    ctx.step.return_value = b""
+    module = SimpleNamespace(OID=SimpleNamespace(from_int_seq=lambda _: "ntlm"))
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
+    monkeypatch.setattr(auth, "_acceptor", lambda _: ctx)
+    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.DIRECT)
+    reply = Header.parse(client.sendall.call_args.args[0][4:])
+    assert reply.status == 0xC000006D and reply.uid == 0
+    assert not list(tmp_path.iterdir())

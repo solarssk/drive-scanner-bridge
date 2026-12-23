@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Request a DSM session cookie for multipart uploads. Keep the session ID out
+  of the upload URL and multipart fields.
+
 - Renew expired Drive sessions once for reads and close sessions on shutdown.
   The [connection check](docs/deployment.md) now reports an error if it cannot
   confirm the test file identity before cleanup.
@@ -19,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to DSM. Check the NAS certificate and any custom CA bundle before upgrading.
 
 ### Added
+
+- Add an optional [authenticated receiver test](docs/roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver)
+  on an isolated network. The default stack continues to use Samba.
 
 - Add a [single-service Compose rehearsal](docs/deployment.md#rehearse-the-single-service-layout)
   with separate test volumes and a disposable scanner network.

@@ -2,6 +2,12 @@
 # Linux CI only. No published ports, production mounts or external routes.
 set -euo pipefail
 
+args=()
+image=scanner-drive-bridge-uploader:ci
+if [[ ${1:-} == --authenticated ]]; then
+  args=(--authenticated)
+  image=scanner-drive-bridge-receiver:ci
+fi
 work=$(mktemp -d)
 network="scanner-ci-${work##*/}"
 container=""
@@ -19,7 +25,7 @@ gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$netwo
 container=$(docker run -d --network "$network" --read-only --cap-drop=ALL --cap-add=NET_BIND_SERVICE \
   --user 1048:100 --security-opt no-new-privileges --entrypoint python3 \
   --mount "type=bind,src=$PWD/scripts/check_packaged_receiver.py,dst=/check.py,readonly" \
-  scanner-drive-bridge-uploader:ci /check.py "$gateway")
+  --tmpfs /tmp:mode=1777,size=8m "$image" /check.py "$gateway" "${args[@]}")
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
 wait_for_log() {
   for _ in {1..30}; do
@@ -31,10 +37,29 @@ wait_for_log() {
 }
 wait_for_log 'Scanner receiver listening'
 cd "$work"
+client() {
+  timeout 30 smbclient //server/printshare -I "$address" -p "$1" \
+    --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -W WORKGROUP \
+    -U "$2" -c "put scan.bin $3" </dev/null
+}
+if [[ ${1:-} == --authenticated ]]; then
+  umask 077
+  printf '%s' 'synthetic-SMB1_PASSWORD_FILE' > valid
+  printf '%s' 'synthetic-invalid' > invalid
+  printf '%s' 'rejected' > scan.bin
+  if PASSWD_FILE="$work/invalid" client 445 prt01 denied.pdf >reject.log 2>&1; then exit 1; fi
+  grep -q NT_STATUS_LOGON_FAILURE reject.log
+  if PASSWD_FILE="$work/valid" client 139 other unknown.pdf >reject.log 2>&1; then exit 1; fi
+  grep -q NT_STATUS_LOGON_FAILURE reject.log
+  docker exec "$container" python3 -c 'from pathlib import Path; assert not list(Path("/incoming").iterdir())'
+fi
 for port in 445 139; do
   python3 -c 'import sys; sys.stdout.buffer.write(sys.argv[1].encode() + bytes(range(256)) * 769)' "$port" > scan.bin
-  timeout 30 smbclient //server/printshare -I "$address" -p "$port" \
-    --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
+  if [[ ${1:-} == --authenticated ]]; then
+    PASSWD_FILE="$work/valid" client "$port" prt01 "scan-$port.pdf"
+  else
+    client "$port" '%' "scan-$port.pdf"
+  fi
 done
 wait_for_log 'Both scans received'
 docker exec "$container" python3 -c 'import json; assert json.load(open("/data/heartbeat.json"))["receiver_status"] == "ready"'

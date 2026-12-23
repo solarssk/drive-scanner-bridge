@@ -424,3 +424,16 @@ def test_non_json_read_error_omits_response_details():
     with pytest.raises(SynologyAPIError, match="non-JSON") as error:
         client.list_team_folders()
     assert "private-marker" not in str(error.value)
+
+
+def test_multipart_uses_dsm_cookie_without_sid_in_url_or_form():
+    client, session = make_client([
+        _discovery_response(), _login_response("session-marker"),
+        FakeResponse({"success": True, "data": {"name": "scan.pdf", "file_id": "id"}}),
+    ])
+    client.upload_file(BytesIO(b"scan"), "scan.pdf", "/team-folders/printer")
+    assert session.calls[1]["data"]["format"] == "cookie"
+    upload = session.calls[2]
+    assert "_sid" not in upload["params"]
+    assert "_sid" not in upload["data"]
+    assert "session-marker" not in repr(upload)

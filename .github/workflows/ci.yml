@@ -169,6 +169,13 @@ jobs:
           push: false
           load: true
           tags: scanner-drive-bridge-uploader:ci
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./uploader
+          push: false
+          load: true
+          target: receiver
+          tags: scanner-drive-bridge-receiver:ci
       - name: Exercise packaged connection check offline
         run: docker run --rm --network none -i --entrypoint python3 scanner-drive-bridge-uploader:ci - < scripts/check_packaged_connection.py
       - name: Rehearse single-service address handoff and return
@@ -197,6 +204,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends smbclient
           bash scripts/check_packaged_receiver.sh
+      - name: Verify authenticated SMB1 transfers and rejected logins
+        timeout-minutes: 3
+        run: bash scripts/check_packaged_receiver.sh --authenticated
+      - name: Scan authenticated receiver image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scanner-drive-bridge-receiver:ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: Scan image for Critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
