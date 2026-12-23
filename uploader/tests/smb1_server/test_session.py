@@ -160,3 +160,41 @@ def test_malformed_unicode(tmp_path, bad):
         with pytest.raises(ProtocolError):
             client.handle(packet[:81] + pack("<H", len(bad)) + bad)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("uid,share,limit", [
+    (0, "scans", 1), (0xFFFF, "scans", 1), (29, "", 1), (29, "a/b", 1),
+    (29, "a\\b", 1), (29, "scan\0s", 1), (29, "scans", 0), (29, "scans", -1),
+])
+def test_invalid_session_configuration(tmp_path, uid, share, limit):
+    with pytest.raises(ValueError, match="invalid session configuration"):
+        Session(uid=uid, share=share, inbox=tmp_path, max_bytes=limit)
+    assert not list(tmp_path.iterdir())
+
+
+def test_exhausted_ids_close_session_without_reusing_a_handle(tmp_path):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        # Start at the final usable ID rather than opening thousands of files.
+        client._next_id = 0xFFFE
+        fid = open_scan(client, tid)
+        assert fid == 0xFFFE
+        client.handle(write(tid, fid))
+        client.handle(close(tid, fid))
+        with pytest.raises(ProtocolError, match="session identifiers exhausted"):
+            client.handle(create(tid, name="new.pdf"))
+        with pytest.raises(ProtocolError, match="invalid session request"):
+            client.handle(connect())
+    assert list(tmp_path.iterdir()) == [tmp_path / "scan.pdf"]
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+
+
+@pytest.mark.parametrize("word_count", [23, 25])
+def test_create_requires_exact_parameter_size(tmp_path, word_count):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        valid = parse_blocks(create(tid))[0]
+        words = valid.words[:word_count * 2].ljust(word_count * 2, b"\0")
+        with pytest.raises(ProtocolError, match="invalid create parameters"):
+            client.handle(message(0xA2, words, valid.data, tid=tid))
+    assert not list(tmp_path.iterdir())
