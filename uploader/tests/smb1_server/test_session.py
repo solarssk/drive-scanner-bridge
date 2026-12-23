@@ -1,12 +1,15 @@
 import os
 from io import BytesIO
 from struct import pack, unpack_from
+from unittest.mock import Mock
 
 import pytest
 
 from scanner_drive_bridge.smb1_server.connection import Session
 from scanner_drive_bridge.smb1_server.errors import ProtocolError
 from scanner_drive_bridge.smb1_server.framing import Transport, encode_message, read_frame
+from scanner_drive_bridge.smb1_server.handler import ScannerHandler
+from scanner_drive_bridge.smb1_server.netbios import POSITIVE_RESPONSE, encode_name
 from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks, parse_blocks
 
 
@@ -248,3 +251,53 @@ def test_serve_timeout_sending_reply(tmp_path, published):
         assert not list(tmp_path.iterdir())
     with pytest.raises(ProtocolError):
         client.handle(connect())
+
+
+def setup_exchange():
+    offer = message(0x72, data=b"\x02NT LM 0.12\0", uid=0)
+    setup = message(0x73, bytes(26), b"printer\0\0device\0\0", uid=0)
+    return offer, setup
+
+
+@pytest.mark.parametrize("transport", list(Transport))
+def test_connection_upload(tmp_path, transport):
+    offer, setup = setup_exchange()
+    data = frames(
+        offer, setup, connect(), create(1), write(1, 2), close(1, 2), message(0x74, bytes(4)),
+    ).getvalue()
+    if transport is Transport.NETBIOS:
+        data = b"\x81\0\0D" + encode_name("server", 32) + encode_name("scanner", 0) + data
+    client = Mock()
+    stream = BytesIO(data)
+    client.makefile.return_value = stream
+    admit = Mock(return_value=29)
+    ScannerHandler(tmp_path, "scans", 1024, admit)(client, transport)
+    assert stream.closed
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+    replies = [call.args[0] for call in client.sendall.call_args_list]
+    if transport is Transport.NETBIOS:
+        assert replies.pop(0) == POSITIVE_RESPONSE
+    negotiation, raw = admit.call_args.args
+    assert raw == setup and negotiation.challenge and encode_message(negotiation.reply) == replies[0]
+    headers = [Header.parse(read_frame(BytesIO(reply), transport)) for reply in replies]
+    assert [h.command for h in headers] == [0x72, 0x73, 0x75, 0xA2, 0x2F, 4, 0x74]
+    assert all(h.status == 0 and h.uid == 29 for h in headers[1:])
+
+
+def test_refused_dialect_stops_before_admission(tmp_path):
+    client = Mock()
+    client.makefile.return_value = frames(message(0x72, data=b"\x02other\0", uid=0))
+    admit = Mock()
+    ScannerHandler(tmp_path, "scans", 1024, admit)(client, Transport.DIRECT)
+    admit.assert_not_called()
+    assert client.sendall.call_count == 1
+
+
+@pytest.mark.parametrize("uid", [None, 29])
+def test_denial_or_interrupted_upload_never_publishes(tmp_path, uid):
+    client = Mock()
+    client.makefile.return_value = frames(*setup_exchange(), connect(), create(1), write(1, 2))
+    with pytest.raises(ProtocolError):
+        ScannerHandler(tmp_path, "scans", 1024, lambda offer, raw: uid)(client, Transport.DIRECT)
+    assert client.sendall.call_count == (1 if uid is None else 5)
+    assert not list(tmp_path.iterdir())
