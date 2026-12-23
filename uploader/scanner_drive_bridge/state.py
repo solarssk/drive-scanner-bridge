@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 _HASH_CHUNK_SIZE = 1024 * 1024
 
+STATE_UNRESOLVED = "unresolved"
 STATE_PENDING = "pending"
 STATE_UPLOADING = "uploading"
 STATE_UPLOADED = "uploaded"
@@ -58,6 +59,9 @@ class FileRecord:
     uploaded_file_id: Optional[str]
     first_seen_at: float
     updated_at: float
+    destination: Optional[str]
+    upload_name: Optional[str]
+    account_key: Optional[str]
 
 
 class StateStore:
@@ -86,7 +90,18 @@ class StateStore:
             )
             """
         )
-        self._conn.commit()
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(files)")}
+        with self._conn:
+            if "destination" not in columns:
+                self._conn.execute("BEGIN")
+                self._conn.execute("ALTER TABLE files ADD COLUMN destination TEXT")
+                self._conn.execute("ALTER TABLE files ADD COLUMN upload_name TEXT")
+                self._conn.execute("ALTER TABLE files ADD COLUMN account_key TEXT")
+                # Older retries may already have reached Drive.
+                self._conn.execute(
+                    "UPDATE files SET state = ? WHERE state = ? AND attempts > 0",
+                    (STATE_UNRESOLVED, STATE_PENDING),
+                )
 
     @staticmethod
     def _to_record(row: sqlite3.Row) -> FileRecord:
@@ -111,12 +126,25 @@ class StateStore:
         assert record is not None
         return record
 
-    def mark_uploading(self, sha256: str, now: float) -> None:
-        self._conn.execute(
-            "UPDATE files SET state = ?, updated_at = ? WHERE sha256 = ?",
-            (STATE_UPLOADING, now, sha256),
-        )
-        self._conn.commit()
+    def mark_uploading(self, sha256: str, now: float, destination: str, upload_name: str, account_key: str) -> None:
+        with self._conn:
+            changed = self._conn.execute(
+                """
+                UPDATE files SET state = ?, attempts = attempts + 1, updated_at = ?,
+                    destination = ?, upload_name = ?, account_key = ?, last_error = NULL
+                WHERE sha256 = ? AND state = ?
+                """,
+                (STATE_UPLOADING, now, destination, upload_name, account_key, sha256, STATE_PENDING),
+            )
+            if changed.rowcount != 1:
+                raise RuntimeError("upload intent no longer pending")
+
+    def defer_verification(self, sha256: str, now: float, delay: float) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE files SET state = ?, updated_at = ?, next_retry_at = ?, last_error = ? WHERE sha256 = ?",
+                (STATE_UNRESOLVED, now, now + delay, "delivery unverified", sha256),
+            )
 
     def mark_uploaded(
         self, sha256: str, uploaded_name: str, uploaded_file_id: Optional[str], now: float
@@ -135,7 +163,7 @@ class StateStore:
         self._conn.execute(
             """
             UPDATE files
-            SET state = ?, attempts = attempts + 1, next_retry_at = ?, last_error = ?, updated_at = ?
+            SET state = ?, next_retry_at = ?, last_error = ?, updated_at = ?
             WHERE sha256 = ?
             """,
             (STATE_PENDING, now + delay_seconds, error, now, sha256),
@@ -153,8 +181,11 @@ class StateStore:
         ).fetchall()
         return [self._to_record(row) for row in rows]
 
-    def in_flight_uploading(self) -> list[FileRecord]:
-        rows = self._conn.execute("SELECT * FROM files WHERE state = ?", (STATE_UPLOADING,)).fetchall()
+    def in_flight_uploading(self, now: float = 0) -> list[FileRecord]:
+        rows = self._conn.execute(
+            "SELECT * FROM files WHERE state = ? OR (state = ? AND next_retry_at <= ?)",
+            (STATE_UPLOADING, STATE_UNRESOLVED, now),
+        ).fetchall()
         return [self._to_record(row) for row in rows]
 
     def uploaded_before(self, cutoff: float) -> list[FileRecord]:
@@ -174,16 +205,18 @@ class StateStore:
         ).fetchone()[0]
         uploading = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_UPLOADING,)).fetchone()[0]
         uploaded = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_UPLOADED,)).fetchone()[0]
+        unresolved = self._conn.execute(_COUNT_BY_STATE_QUERY, (STATE_UNRESOLVED,)).fetchone()[0]
         oldest_age = None
         row = self._conn.execute(
-            "SELECT MIN(first_seen_at) FROM files WHERE state IN (?, ?)",
-            (STATE_PENDING, STATE_UPLOADING),
+            "SELECT MIN(first_seen_at) FROM files WHERE state IN (?, ?, ?)",
+            (STATE_PENDING, STATE_UPLOADING, STATE_UNRESOLVED),
         ).fetchone()
         if row and row[0] is not None and now is not None:
             oldest_age = now - row[0]
         return {
             "pending": pending,
             "failed": failed,
+            "unresolved": unresolved,
             "uploading": uploading,
             "uploaded": uploaded,
             "oldest_pending_age_seconds": oldest_age,

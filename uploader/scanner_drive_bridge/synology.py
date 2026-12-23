@@ -43,6 +43,10 @@ class SynologyAPIError(Exception):
         self.code = code
 
 
+class UploadRejected(SynologyAPIError):
+    """Authentication failed before Drive could accept the upload."""
+
+
 def _extract_items(data: Any) -> list[dict]:
     if data is None:
         return []
@@ -154,13 +158,22 @@ class SynologyDriveClient:
         except ValueError as exc:
             raise SynologyAPIError(f"non-JSON response calling {api}.{method}") from exc
 
-        if not payload.get("success"):
+        return self._response_data(payload, api, method)
+
+    def _response_data(self, payload: Any, api: str, method: str) -> Any:
+        if not isinstance(payload, dict) or not isinstance(payload.get("success"), bool):
+            raise SynologyAPIError("invalid response envelope")
+        if not payload["success"]:
             error = payload.get("error") or {}
-            code = error.get("code")
-            if code in _AUTH_ERROR_CODES:
+            code = error.get("code") if isinstance(error, dict) else None
+            if isinstance(code, int) and code in _AUTH_ERROR_CODES:
                 self._sid = None
+                if method == "upload":
+                    raise UploadRejected("upload authentication rejected", code=code)
             raise SynologyAPIError(f"{api}.{method} failed with error code {code}", code=code)
 
+        if payload.get("error"):
+            raise SynologyAPIError("contradictory response envelope")
         return payload.get("data")
 
     def discover_api_versions(self) -> None:
@@ -201,6 +214,8 @@ class SynologyDriveClient:
             "POST", "auth.cgi", _API_AUTH, self._version_for(_API_AUTH), "login",
             data=secret_fields, auth_required=False,
         )
+        if not isinstance(data, dict) or not isinstance(data.get("sid"), str) or not data["sid"].strip():
+            raise SynologyAPIError("missing session ID")
         self._sid = data["sid"]
         logger.info("authenticated to Synology DSM as %s", self._username)
 
@@ -253,6 +268,11 @@ class SynologyDriveClient:
         # version rejects with error code 120 ("path": "required"), then
         # 114 ("path and type are both required") once `path` alone was
         # supplied as just the folder.
+        if not self.authenticated:
+            try:
+                self.login()
+            except SynologyAPIError as exc:
+                raise UploadRejected("login failed before upload") from exc
         full_path = f"{dest_folder_path.rstrip('/')}/{filename}"
         data = self._call(
             "POST", _CGI_ENTRY, _API_FILES,

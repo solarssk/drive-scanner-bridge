@@ -89,7 +89,9 @@ stateDiagram-v2
     stable --> pending: hashed, row created
     pending --> uploading: upload starts
     uploading --> uploaded: Drive accepted it
-    uploading --> pending: failed, retry after backoff
+    uploading --> pending: authentication rejected
+    uploading --> unresolved: delivery uncertain
+    unresolved --> uploaded: digest verified
     uploaded --> [*]: local file deleted
 ```
 
@@ -99,6 +101,7 @@ stateDiagram-v2
 | `stable` | It stayed unchanged long enough, and it can be opened for reading. |
 | `pending` | Its SHA-256 hash is recorded. It waits for upload or for a retry. |
 | `uploading` | An upload is in flight. |
+| `unresolved` | Delivery needs verification. Keep the local copy and retry the lookup. |
 | `uploaded` | Drive accepted the file. The local copy is deleted afterwards (default). |
 
 ## No duplicates and no lost scans
@@ -120,25 +123,35 @@ never silent.
 
 ### What happens after a crash
 
-If the process stops while a row is `uploading`, startup reconciliation
-(`Worker._reconcile_in_flight`) checks the real destination before any retry:
+Before sending, the worker commits the attempt number, destination folder, exact
+upload name (including any date prefix), account fingerprint and content SHA-256.
+A retry after an authentication rejection keeps that target across midnight and
+restarts. Changing the server or account pauses the old attempt.
 
-```mermaid
-sequenceDiagram
-    participant W as Worker
-    participant L as SQLite ledger
-    participant D as Synology Drive
-    W->>L: mark uploading
-    W->>D: upload file
-    Note over W,D: the process stops here
-    W->>L: on start: rows still "uploading"?
-    W->>D: list the destination folder
-    alt a file with the same name and exact size exists
-        W->>L: mark uploaded (no second upload)
-    else no match
-        W->>D: upload again
-    end
-```
+A direct success needs the requested name and a nonempty string file ID.
+After a crash, lost reply, conflict, unexpected rename or malformed receipt,
+the worker checks the saved folder. Automatic confirmation requires the exact
+name, file ID and matching SHA-256. A missing entry cannot prove absence.
+Drive may omit hashes or return only the first page. In that case the worker
+keeps the file and retries verification at the last backoff interval.
+
+### Resolve an unverified upload
+
+1. Check `unresolved_count` in the heartbeat. Stop the uploader and pause
+   scanning. Back up the inbox and SQLite database, including its WAL.
+2. Open the state database (default `/data/state.db`) with SQLite and inspect
+   `SELECT sha256, original_name, destination, upload_name, attempts FROM files WHERE state='unresolved'`.
+   Older attempts may lack a recorded destination. Check the original account,
+   folder and possible renamed copies. Compare SHA-256 of downloaded bytes
+   with the recorded digest. Preserve any different scan at the local path.
+3. If verified, set `state='uploaded'`, `uploaded_name`, `uploaded_file_id`,
+   `updated_at=unixepoch()` and `last_error=NULL` on that row only. If you have
+   independently confirmed no delivery and the local hash matches, set
+   `state='pending'` and `next_retry_at=0` instead. For either update, use
+   `WHERE sha256='<full digest>' AND state='unresolved'` and verify one row
+   changed before committing. Restore the original account before retrying.
+4. If uncertain, leave the row unchanged. Restart the uploader and check the
+   heartbeat before resuming scanning. Never clear the ledger to force a retry.
 
 ## Deciding when a file is complete
 
@@ -172,7 +185,7 @@ flowchart TD
 
 ## Retries
 
-A failed upload backs off along `RETRY_BACKOFF_SECONDS`. With the default
+An upload blocked by authentication backs off along `RETRY_BACKOFF_SECONDS`. With the default
 `5,15,30,60,300`, the waits and log messages look like this:
 
 | Failure number | 1 | 2 | 3 | 4 | 5 | 6 | 7 and later |

@@ -1,21 +1,7 @@
-"""Main orchestration loop: detect stable files, upload them, track state.
-
-Idempotency strategy (see docs/architecture.md for the full write-up):
-  1. Every file is identified by its SHA-256 content hash, tracked in
-     `StateStore`, with states pending -> uploading -> uploaded.
-  2. `conflict_action` (autorename by default) is Synology's own safety net
-     against two *different* files sharing a name.
-  3. On startup, any row left in `uploading` (crash mid-upload) is
-     reconciled against the real destination folder listing *before* any
-     retry is allowed -- we never assume a failed/interrupted HTTP call
-     means the upload did not happen.
-  4. A file is only deleted locally after its state is durably committed
-     to `uploaded` in SQLite. A crash between that commit and the delete
-     leaves a harmless leftover local file, which the next stability poll cleans up (see `_handle_new_stable_file`'s
-     duplicate-content branch) without ever re-uploading it.
-"""
+"""Detect stable files, journal upload attempts and verify interrupted deliveries."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -26,25 +12,19 @@ from typing import Callable, Optional
 from .config import Config
 from .scanner import StabilityTracker
 from .state import FileRecord, StateStore, hash_file
-from .synology import SynologyAPIError, SynologyDriveClient
+from .synology import SynologyAPIError, SynologyDriveClient, UploadRejected
 
 logger = logging.getLogger(__name__)
 
 
-def _matches_remote_file(remote: dict, original_name: str, size: int) -> bool:
-    """Best-effort match used only for interrupted-upload reconciliation.
-
-    Requires an exact size match plus either an exact name match or the
-    remote name starting with the original's stem, to also catch
-    autorenamed variants (e.g. "SCN_0001 (1).pdf"). A false negative here
-    just causes a redundant (but safe, autorename-protected) re-upload; a
-    false positive is guarded against by the size match.
-    """
-    if remote.get("size") != size:
+def _receipt(item: dict, name: str, digest: str, size: int) -> bool:
+    """A direct receipt needs an ID. Any supplied content evidence must agree."""
+    if not isinstance(item, dict) or item.get("name") != name or item.get("conflict"):
         return False
-    name = remote.get("name", "")
-    stem = Path(original_name).stem
-    return name == original_name or name.startswith(stem)
+    file_id = item.get("file_id")
+    if not isinstance(file_id, str) or not file_id.strip():
+        return False
+    return item.get("sha256", digest) == digest and item.get("size", size) == size
 
 
 class Worker:
@@ -58,6 +38,8 @@ class Worker:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config
+        account = (config.synology_host.rstrip("/"), config.synology_username)
+        self._account_key = hashlib.sha256(json.dumps(account).encode()).hexdigest()
         self._client = client
         self._state = state
         self._stability = stability
@@ -106,38 +88,35 @@ class Worker:
             )
 
     def _reconcile_in_flight(self) -> None:
-        interrupted = self._state.in_flight_uploading()
-        for record in interrupted:
-            logger.warning(
-                "found interrupted upload from a previous run, reconciling file=%s", record.original_name
-            )
-            try:
-                remote_files = self._client.list_folder(self._config.synology_destination)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "could not reconcile interrupted upload (will retry later) file=%s error=%s",
-                    record.original_name, exc,
-                )
-                self._state.schedule_retry(
-                    record.sha256, self._config.retry_backoff_seconds[0], str(exc), self._clock()
-                )
-                continue
+        for record in self._state.in_flight_uploading(self._clock()):
+            self._verify_delivery(record)
 
-            match = next(
-                (rf for rf in remote_files if _matches_remote_file(rf, record.original_name, record.size)),
-                None,
-            )
-            if match:
-                logger.info(
-                    "interrupted upload had already succeeded, confirming file=%s uploaded_as=%s",
-                    record.original_name, match.get("name"),
-                )
-                self._state.mark_uploaded(
-                    record.sha256, match.get("name", record.original_name), match.get("file_id"), self._clock()
-                )
-            else:
-                logger.info("interrupted upload did not complete, will retry file=%s", record.original_name)
-                self._state.schedule_retry(record.sha256, 0, "interrupted-by-restart", self._clock())
+    def _verify_delivery(self, record: FileRecord) -> None:
+        match = self._find_delivery(record)
+        if match is None:
+            self._defer(record)
+            return
+        self._state.mark_uploaded(record.sha256, match["name"], match["file_id"], self._clock())
+        self.last_upload_at = self._clock()
+        self._stability.forget(self._config.incoming_dir / record.original_name)
+
+    def _defer(self, record: FileRecord) -> None:
+        self.last_error = "delivery unverified"
+        logger.warning("delivery unverified, keeping local file=%s", record.original_name)
+        self._state.defer_verification(record.sha256, self._clock(), self._config.retry_backoff_seconds[-1])
+
+    def _find_delivery(self, record: FileRecord) -> dict | None:
+        if not record.destination or not record.upload_name or record.account_key != self._account_key:
+            return None
+        try:
+            items = self._client.list_folder(record.destination)
+        except (OSError, SynologyAPIError):
+            return None
+        return next((
+            item for item in items
+            if _receipt(item, record.upload_name, record.sha256, record.size)
+            and item.get("sha256") == record.sha256
+        ), None)
 
     # -- main loop -----------------------------------------------------------
 
@@ -165,6 +144,7 @@ class Worker:
                 logger.exception("unexpected error handling file %s, skipping this cycle", path.name)
 
         try:
+            self._reconcile_in_flight()
             due = self._state.due_pending(self._clock())
         except Exception:  # noqa: BLE001
             logger.exception("unexpected error reading due uploads")
@@ -229,7 +209,7 @@ class Worker:
             )
             self._forget(record)
             return
-        if not self._safe_remove(path):
+        if not self._safe_remove(path, record.sha256):
             return  # still on disk: keep the record so cleanup retries next cycle
         # The local copy is gone, so the record has nothing left to protect.
         # Keeping it would make a later scan of identical content (e.g.
@@ -284,7 +264,7 @@ class Worker:
                     "removing local duplicate without re-upload",
                     path.name, record.uploaded_name,
                 )
-                self._safe_remove(path)
+                self._safe_remove(path, record.sha256)
             else:
                 logger.info(
                     "duplicate content detected file=%s matches previously uploaded file=%s, "
@@ -293,8 +273,8 @@ class Worker:
                 )
             return
 
-        if record.state == "uploading":
-            logger.warning("file %s already marked uploading, skipping until next cycle", path.name)
+        if record.state in {"uploading", "unresolved"}:
+            logger.warning("file %s awaiting delivery verification", path.name)
             return
 
         if record.attempts == 0:
@@ -335,23 +315,33 @@ class Worker:
 
     def _attempt_upload(self, path: Path, record: FileRecord) -> None:
         now = self._clock()
-        self._state.mark_uploading(record.sha256, now)
-        upload_filename = self._upload_filename(path.name)
-        logger.info("uploading %s to %s", upload_filename, self._config.synology_destination)
+        if record.account_key and record.account_key != self._account_key:
+            self._defer(record)
+            return
+        upload_filename = record.upload_name or self._upload_filename(path.name)
+        destination = record.destination or self._config.synology_destination
+        self._state.mark_uploading(record.sha256, now, destination, upload_filename, self._account_key)
+        logger.info("uploading %s to %s", upload_filename, destination)
         try:
             with path.open("rb") as fh:
                 result = self._client.upload_file(
                     fh,
                     filename=upload_filename,
-                    dest_folder_path=self._config.synology_destination,
+                    dest_folder_path=destination,
                     conflict_action=self._config.conflict_action,
                 )
             self.last_auth_success_at = self._clock()
-        except (SynologyAPIError, OSError) as exc:
+        except UploadRejected as exc:
             self._handle_upload_failure(record, exc)
             return
+        except (SynologyAPIError, OSError):
+            self._reconcile_in_flight()
+            return
 
-        uploaded_name = result.get("name", upload_filename)
+        if not _receipt(result, upload_filename, record.sha256, record.size):
+            self._reconcile_in_flight()
+            return
+        uploaded_name = result["name"]
         uploaded_file_id = result.get("file_id")
         self._state.mark_uploaded(record.sha256, uploaded_name, uploaded_file_id, self._clock())
         self.last_upload_at = self._clock()
@@ -359,8 +349,8 @@ class Worker:
             "upload successful file=%s uploaded_as=%s file_id=%s", path.name, uploaded_name, uploaded_file_id
         )
         if self._config.delete_after_upload:
-            self._safe_remove(path)
-            logger.info("removed local file %s", path.name)
+            if self._safe_remove(path, record.sha256):
+                logger.info("removed local file %s", path.name)
         else:
             logger.info("kept local file %s (DELETE_AFTER_UPLOAD=false)", path.name)
 
@@ -387,9 +377,11 @@ class Worker:
             )
         self._state.schedule_retry(record.sha256, delay, str(exc), self._clock())
 
-    @staticmethod
-    def _safe_remove(path: Path) -> bool:
+    def _safe_remove(self, path: Path, expected_digest: str) -> bool:
         try:
+            if hash_file(path)[0] != expected_digest:
+                self._stability.forget(path)
+                return False
             path.unlink()
         except OSError as exc:
             logger.warning(
@@ -410,6 +402,7 @@ class Worker:
             "last_error": self.last_error,
             "pending_count": counts["pending"],
             "failed_count": counts["failed"],
+            "unresolved_count": counts["unresolved"],
             "uploading_count": counts["uploading"],
             "uploaded_count": counts["uploaded"],
             "oldest_pending_age_seconds": counts["oldest_pending_age_seconds"],
