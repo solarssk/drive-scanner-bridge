@@ -57,7 +57,7 @@ def relay(listener, port):
 def upload(port, name, directory):
     subprocess.run([
         "smbclient", "//server/scans", "-I", LOCAL, "-p", str(port),
-        "--option=client min protocol=NT1", "-m", "NT1", "-U", "scanner", "-N",
+        "--option=client min protocol=NT1", "-m", "NT1", "-U", "%", "-N",
         "-c", f"put source.bin {name}",
     ], cwd=directory, timeout=30, check=True)
 
