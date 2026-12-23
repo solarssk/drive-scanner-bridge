@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Check scanner and Drive settings offline with the optional
+  [deployment preflight](docs/configuration.md#check-the-planned-deployment).
+
 - When the embedded SMB1 receiver is enabled, the health check reports
   `unhealthy` if either listener (TCP 445 or 139) is unavailable, the receiver
   stops, the accept loop stalls for over 30 seconds, or the inbox is full

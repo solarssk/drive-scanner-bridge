@@ -8,6 +8,7 @@ from contextlib import closing
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,6 +16,7 @@ import requests
 
 from scanner_drive_bridge.config import Config
 from scanner_drive_bridge.main import main, run_healthcheck
+from scanner_drive_bridge.smb1_server.preflight import main as preflight
 from scanner_drive_bridge.state import StateStore
 
 expected = {f"scan-{port}.pdf": str(port).encode() + bytes(range(256)) * 769 for port in (445, 139)}
@@ -68,12 +70,17 @@ if __name__ == "__main__":
     settings = {
         "SYNOLOGY_HOST": "https://drive.invalid",
         "SYNOLOGY_USERNAME": "test-account",
-        "SYNOLOGY_PASSWORD": "test-credential",
         "SYNOLOGY_DESTINATION": "/disposable",
         "SMB1_STATIC_IP": socket.gethostbyname(socket.gethostname()),
         "SMB1_SCANNER_IP": sys.argv[1],
         "SCAN_INTERVAL_SECONDS": "0.2",
         "STABILITY_INTERVAL_SECONDS": "0.1",
     }
-    with patch.dict(os.environ, settings, clear=True), patch.object(requests.Session, "send", side_effect=respond):
-        check()
+    with TemporaryDirectory(dir="/data") as root:
+        for key in ("SYNOLOGY_PASSWORD_FILE", "SMB1_PASSWORD_FILE"):
+            secret = Path(root) / key
+            secret.write_text(f"synthetic-{key}\n")
+            settings[key] = str(secret)
+        with patch.dict(os.environ, settings, clear=True), patch.object(requests.Session, "send", side_effect=respond):
+            assert preflight(["--deployment"]) == 0
+            check()

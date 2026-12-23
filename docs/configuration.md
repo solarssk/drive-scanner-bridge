@@ -124,6 +124,7 @@ The 0.1.7 image and its separate Samba service do not enforce these rules.
 |---|---|---|
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
 | `SMB1_SCANNER_IP` | Empty | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
+| `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Scanner password file for the optional deployment preflight. The legacy Samba service still uses its existing setting. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers
 are rejected. Keep the receiver on the scanner network and restrict access at the
@@ -138,6 +139,26 @@ SMB1_STATIC_IP=192.0.2.20 SMB1_SCANNER_IP=192.0.2.21 python3 -m scanner_drive_br
 Exit code 0 means the address settings passed validation. Exit code 1 names the
 setting to fix. The check opens no ports and does not verify interface assignment,
 routing, firewall rules or credentials.
+
+### Check the planned deployment
+
+Use the development image with the existing read-only secrets mount. Keep
+the share `printshare` and the scanner account `prt01`. Prepare two distinct
+UTF-8 password files in `secrets/`, named `smb1_password` and `synology_password`.
+Each file must contain one password and be readable by the container user.
+Do not change the working scanner or Samba service during this check.
+
+```sh
+docker compose exec drive-uploader python3 -m scanner_drive_bridge.smb1_server.preflight --deployment
+```
+
+This checks the two addresses, the Drive HTTPS configuration, the upload account,
+an absolute destination such as `/team-folders/printer` and both password files.
+It never falls back to a plain Drive password for this check. A successful result
+does not enable the embedded receiver or verify either password against a device.
+Before migration, verify on the isolated scanner network that the printer can
+connect and that another client and the DSM-facing network cannot reach either
+TCP 445 or 139.
 
 ## Compose-only settings
 

@@ -89,6 +89,19 @@ class ScannerNetwork:
         return local == self.receiver and peer == self.scanner
 
 
+def _password_file(setting: str, default: str) -> str:
+    path = Path(os.environ.get(setting) or default)
+    try:
+        if not path.is_file():
+            raise ConfigError(f"{setting} must point to a regular file")
+        value = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise ConfigError(f"{setting} must be readable UTF-8") from None
+    if not value or any(char in value for char in "\r\n\0"):
+        raise ConfigError(f"{setting} must contain one nonempty password")
+    return value
+
+
 def _read_secret(name: str) -> Optional[str]:
     file_path = os.environ.get(f"{name}_FILE")
     if file_path:
@@ -221,10 +234,13 @@ class Config:
         )
 
     @classmethod
-    def from_env(cls) -> "Config":
+    def from_env(cls, *, require_password_file: bool = False) -> "Config":
         host = (os.environ.get("SYNOLOGY_HOST") or "").strip()
         username = (os.environ.get("SYNOLOGY_USERNAME") or "").strip()
-        password = _read_secret("SYNOLOGY_PASSWORD")
+        password = (
+            _password_file("SYNOLOGY_PASSWORD_FILE", "/run/secrets/synology_password")
+            if require_password_file else _read_secret("SYNOLOGY_PASSWORD")
+        )
         destination = (os.environ.get("SYNOLOGY_DESTINATION") or "/team-folders/printer").strip()
 
         missing = []
@@ -269,3 +285,15 @@ class Config:
             healthcheck_max_backlog_age_seconds=_get_float("HEALTHCHECK_MAX_BACKLOG_AGE_SECONDS", 21600.0),
             log_level=(os.environ.get("LOG_LEVEL") or "INFO").strip().upper(),
         )
+
+
+def validate_receiver_deployment() -> None:
+    """Check local prerequisites without connecting to Drive or enabling SMB."""
+    scanner_password = _password_file("SMB1_PASSWORD_FILE", "/run/secrets/smb1_password")
+    config = Config.from_env(require_password_file=True)
+    if scanner_password == config.synology_password:
+        raise ConfigError("use different passwords for the scanner and Drive")
+    destination = config.synology_destination
+    parts = destination.rstrip("/").split("/")
+    if len(parts) < 2 or parts[0] or any(part in {"", ".", ".."} for part in parts[1:]):
+        raise ConfigError("SYNOLOGY_DESTINATION must be an absolute folder path")
