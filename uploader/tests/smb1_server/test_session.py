@@ -301,3 +301,31 @@ def test_denial_or_interrupted_upload_never_publishes(tmp_path, uid):
         ScannerHandler(tmp_path, "scans", 1024, lambda offer, raw: uid)(client, Transport.DIRECT)
     assert client.sendall.call_count == (1 if uid is None else 5)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("unicode", [False, True])
+def test_samba_create_counts_first_terminator(tmp_path, unicode):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        original = create(tid, unicode=unicode)
+        block = parse_blocks(original)[0]
+        terminator = bytes(2 if unicode else 1)
+        words = bytearray(block.words)
+        words[5:7] = pack("<H", len(block.data) - int(unicode))
+        packet = encode_blocks(Header.parse(original), [Block(0xA2, bytes(words), block.data + terminator)])
+        fid = unpack_from("<H", parse_blocks(client.handle(packet))[0].words, 5)[0]
+        client.handle(write(tid, fid))
+        client.handle(close(tid, fid))
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+
+
+@pytest.mark.parametrize("suffix", [b"\0\0", b"X\0", b"\0hidden\0"])
+def test_create_rejects_unaccounted_trailing_bytes(tmp_path, suffix):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        original = create(tid)
+        block = parse_blocks(original)[0]
+        packet = encode_blocks(Header.parse(original), [Block(0xA2, block.words, block.data + suffix)])
+        with pytest.raises(ProtocolError):
+            client.handle(packet)
+    assert not list(tmp_path.iterdir())
