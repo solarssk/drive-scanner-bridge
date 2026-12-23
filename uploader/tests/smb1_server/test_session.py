@@ -283,10 +283,9 @@ def test_connection_upload(tmp_path, transport):
         data = b"\x81\0\0D" + encode_name("server", 32) + encode_name("scanner", 0) + data
     client = Mock()
     stream = BytesIO(data)
-    client.makefile.return_value = stream
+    client.recv.side_effect = stream.read
     admit = Mock(return_value=29)
     ScannerHandler(tmp_path, "scans", admit, max_bytes=1024)(client, transport)
-    assert stream.closed
     assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
     replies = [call.args[0] for call in client.sendall.call_args_list]
     if transport is Transport.NETBIOS:
@@ -302,7 +301,7 @@ def test_connection_upload(tmp_path, transport):
 
 def test_refused_dialect_stops_before_admission(tmp_path):
     client = Mock()
-    client.makefile.return_value = frames(message(0x72, data=b"\x02other\0", uid=0))
+    client.recv.side_effect = frames(message(0x72, data=b"\x02other\0", uid=0)).read
     admit = Mock()
     ScannerHandler(tmp_path, "scans", admit, max_bytes=1024)(client, Transport.DIRECT)
     admit.assert_not_called()
@@ -312,7 +311,7 @@ def test_refused_dialect_stops_before_admission(tmp_path):
 @pytest.mark.parametrize("uid", [None, 29])
 def test_denial_or_interrupted_upload_never_publishes(tmp_path, uid):
     client = Mock()
-    client.makefile.return_value = frames(*setup_exchange(), connect(), create(1), write(1, 2))
+    client.recv.side_effect = frames(*setup_exchange(), connect(), create(1), write(1, 2)).read
     handler = ScannerHandler(tmp_path, "scans", lambda offer, raw: uid)
     with pytest.raises(ProtocolError):
         handler(client, Transport.DIRECT)
@@ -366,3 +365,61 @@ def test_truncated_prefix_after_close_still_fails(tmp_path):
     stream = BytesIO(b"\0")
     with pytest.raises(ProtocolError, match="incomplete transport frame"):
         client.serve(stream, Transport.DIRECT, pytest.fail)
+
+
+@pytest.mark.parametrize("transport", list(Transport))
+def test_trickle_cannot_extend_handshake(tmp_path, monkeypatch, transport):
+    clock = Mock(return_value=100)
+    monkeypatch.setattr("scanner_drive_bridge.smb1_server.handler.monotonic", clock)
+    client = Mock()
+
+    packet = frames(setup_exchange()[0])
+    if transport is Transport.NETBIOS:
+        packet = BytesIO(b"\x81\0\0D" + encode_name("server", 32) + encode_name("scanner", 0))
+
+    def trickle(size):
+        clock.return_value += 20
+        return packet.read(1)
+
+    client.recv.side_effect = trickle
+    handler = ScannerHandler(tmp_path, "scans", Mock())
+    with pytest.raises(TimeoutError):
+        handler(client, transport)
+    assert client.recv.call_count == 45
+    client.sendall.assert_not_called()
+
+
+@pytest.mark.parametrize("late_close", [True, False])
+def test_deadline_during_close(tmp_path, monkeypatch, late_close):
+    clock = Mock(return_value=0)
+    monkeypatch.setattr("scanner_drive_bridge.smb1_server.handler.monotonic", clock)
+    client = Mock()
+    prefix = frames(*setup_exchange(), connect(), create(1), write(1, 2))
+    final = frames(close(1, 2))
+
+    def receive(size):
+        if client.sendall.call_count < 5:
+            return prefix.read(size)
+        data = final.read(size)
+        if final.tell() == len(final.getvalue()) and late_close:
+            clock.return_value = 900
+        return data
+
+    def reply(data):
+        if client.sendall.call_count == 5:
+            clock.return_value = 898
+        elif client.sendall.call_count == 6:
+            clock.return_value = 900
+
+    client.recv.side_effect = receive
+    client.sendall.side_effect = reply
+    handler = ScannerHandler(tmp_path, "scans", lambda offer, raw: 29)
+    with pytest.raises(TimeoutError):
+        handler(client, Transport.DIRECT)
+    client.settimeout.assert_called_with(2)
+    if late_close:
+        assert client.sendall.call_count == 5
+        assert not list(tmp_path.iterdir())
+    else:
+        assert client.sendall.call_count == 6
+        assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"

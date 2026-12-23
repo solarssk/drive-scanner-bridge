@@ -1,9 +1,8 @@
 """Unscoped first-level NetBIOS names for the port 139 handshake."""
 
-from typing import BinaryIO
 
 from .errors import ProtocolError
-from .framing import Transport, read_frame
+from .framing import Reader, Transport, read_frame
 
 POSITIVE_RESPONSE = b"\x82\x00\x00\x00"
 
@@ -27,7 +26,7 @@ def decode_name(field: bytes) -> tuple[bytes, int]:
     return raw[:15].rstrip(b" "), raw[15]
 
 
-def read_session_request(stream: BinaryIO) -> tuple[tuple[bytes, int], tuple[bytes, int]]:
+def read_session_request(stream: Reader) -> tuple[tuple[bytes, int], tuple[bytes, int]]:
     """Return called and calling names. Neither proves client identity."""
     data = read_frame(stream, Transport.NETBIOS, session_request=True)
     return decode_name(data[:34]), decode_name(data[34:])

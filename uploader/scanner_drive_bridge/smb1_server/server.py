@@ -14,7 +14,7 @@ from .network import bind_receiver
 
 _LOG = logging.getLogger(__name__)
 _MAX_CLIENTS = 4
-_IDLE_SECONDS = 30
+IDLE_SECONDS = 30
 
 
 class SMB1Server:
@@ -83,7 +83,7 @@ class SMB1Server:
             pending.callback(client.close)
             if not self._network.permits(client.getsockname()[0], client.getpeername()[0]):
                 return
-            client.settimeout(_IDLE_SECONDS)
+            client.settimeout(IDLE_SECONDS)
             with self._lock:
                 if len(self._clients) >= _MAX_CLIENTS:
                     return
