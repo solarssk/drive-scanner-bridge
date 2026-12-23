@@ -16,7 +16,7 @@ happen.
 It does **not**:
 
 - replace Synology Drive, or the Samba container the scanner talks to (0.1.x runs both;
-  [the 0.2.0 plan](docs/roadmap/0.2.0-single-container-smb1.md) folds them into one)
+  [the 1.0.0 plan](docs/roadmap/1.0.0-single-container-smb1.md) folds them into one)
 - convert, OCR, sort or rename scans (the only change is an optional date prefix on the
   uploaded name)
 - handle more than one inbox or more than one Team Folder

@@ -104,7 +104,7 @@ requiring them would leave those pull requests blocked for good.
 - Every entry has a `cooldown` of 7 days, so a version published minutes ago is not proposed
   before it has had time to be pulled if it was compromised. Security updates ignore it.
 - `docker-compose.yml` is not watched on purpose: its only third-party image is
-  `dperson/samba:latest`, a floating tag Dependabot cannot track, and 0.2.0 removes that
+  `dperson/samba:latest`, a floating tag Dependabot cannot track, and the 1.0.0 plan removes that
   container.
 - Dependabot PRs do **not** receive repository Actions secrets, so the `Code quality` job
   skips its Sonar and Codecov steps. Those are report-only, so the PR is mergeable once the
