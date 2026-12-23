@@ -85,9 +85,18 @@ Branch protection on `main` requires exactly these three checks:
 | `Build uploader image` | `build-image` |
 | `Validate docker-compose.yml` | `compose-lint` |
 
-SonarCloud (`SonarCloud Code Analysis`), Codecov (`codecov/patch`) and the
-`Code quality (Sonar + Codecov)` job are **report-only**. They run and report wherever the
-tokens exist, but they do not gate a merge. This matches the owner's other repositories.
+The `Sonar` and `Codecov` jobs report failures independently. Neither is required
+by branch protection. Both run on trusted changes and skip fork and Dependabot PRs.
+A missing token on a trusted run fails the corresponding job.
+
+Sonar checks `SONAR_TOKEN`, scans the project and waits for the quality gate.
+Check the [SonarCloud project](https://sonarcloud.io/dashboard?id=solarssk_drive-scanner-bridge)
+for the analyzed revision. If authentication fails, check service availability,
+the token and Execute Analysis access in the `recmedia` organization.
+Update the Actions secret and rerun the failed job. Never print the token.
+
+Codecov uses `CODECOV_TOKEN` for both uploads. The test report upload still runs
+if the coverage upload fails. Check both steps when diagnosing a failure.
 
 > [!IMPORTANT]
 > Renaming a job changes its check name. Update the branch protection contexts in the same
@@ -106,12 +115,8 @@ requiring them would leave those pull requests blocked for good.
 - `docker-compose.yml` is not watched on purpose: its only third-party image is
   `dperson/samba:latest`, a floating tag Dependabot cannot track, and the 1.0.0 plan removes that
   container.
-- Dependabot PRs do **not** receive repository Actions secrets, so the `Code quality` job
-  skips its Sonar and Codecov steps. Those are report-only, so the PR is mergeable once the
-  three required checks are green. Nothing needs to be added to the Dependabot secrets store.
-- Verify every new action SHA first; see [Pinning actions](#pinning-actions).
-- `if:` conditions cannot read `secrets.*`. Route the check through a job-level `env:`
-  value, as the `code-quality` job does.
+- Dependabot PRs skip the Sonar and Codecov jobs. They need no extra secrets.
+- Verify every new action SHA first. See [Pinning actions](#pinning-actions).
 
 ## Python dependencies
 
