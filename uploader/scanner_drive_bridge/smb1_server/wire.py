@@ -13,6 +13,7 @@ _HEADER = Struct("<4sBIBHH8sHHHHH")
 _U16 = Struct("<H")
 _ANDX = Struct("<BBH")
 _ANDX_COMMANDS = frozenset({0x24, 0x2F, 0x73, 0x74, 0x75, 0xA2})
+_REPLY = 0x80
 _END = 0xFF
 _MAX_BLOCKS = 8
 
@@ -55,8 +56,14 @@ class Block:
     data: bytes
 
 
+def _empty_error(header: Header, block: Block) -> bool:
+    # MS-CIFS 3.3.4.1.2: an ordinary error ends the chain without an AndX prefix.
+    return bool(header.flags & _REPLY) and header.status != 0 and not block.words and not block.data
+
+
 def parse_blocks(packet: bytes) -> list[Block]:
-    command = Header.parse(packet).command
+    header = Header.parse(packet)
+    command = header.command
     start = _HEADER.size
     blocks = []
     for _ in range(_MAX_BLOCKS):
@@ -71,7 +78,10 @@ def parse_blocks(packet: bytes) -> list[Block]:
         if end > len(packet):
             raise ProtocolError("truncated byte area")
         words = packet[words_start:words_end]
-        blocks.append(Block(command, words, packet[data_start:end]))
+        block = Block(command, words, packet[data_start:end])
+        blocks.append(block)
+        if end == len(packet) and _empty_error(header, block):
+            return blocks
         if command not in _ANDX_COMMANDS:
             return blocks
         if len(words) < _ANDX.size:
@@ -98,6 +108,8 @@ def encode_blocks(header: Header, blocks: list[Block]) -> bytes:
         packet.extend(_U16.pack(len(block.data)))
         packet.extend(block.data)
         more = index + 1 < len(blocks)
+        if not more and _empty_error(header, block):
+            return bytes(packet)
         if block.command in _ANDX_COMMANDS:
             if len(block.words) < _ANDX.size or (more and len(packet) > 65535):
                 raise ValueError("invalid AndX block")

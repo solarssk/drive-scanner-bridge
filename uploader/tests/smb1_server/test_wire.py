@@ -63,3 +63,40 @@ def test_bounded_chain():
 def test_invalid_output(blocks):
     with pytest.raises(ValueError):
         encode_blocks(Header(0x73), blocks)
+
+
+def test_empty_andx_error_response():
+    header = Header(0xA2, status=0xC0000034, flags=0x80, flags2=0x4000)
+    error = Block(0xA2, b"", b"")
+    packet = header.encode() + bytes(3)
+    assert parse_blocks(packet) == [error]
+    assert encode_blocks(header, [error]) == packet
+
+
+def test_chained_error_keeps_preceding_success():
+    header = Header(0x73, status=0xC0000034, flags=0x80, flags2=0x4000)
+    first = Block(0x73, bytes(4), b"")
+    error = Block(0x75, b"", b"")
+    packet = header.encode() + bytes.fromhex("02 75002700 0000 00 0000")
+    assert encode_blocks(header, [first, error]) == packet
+    assert parse_blocks(packet) == [Block(0x73, bytes.fromhex("75002700"), b""), error]
+    with pytest.raises(ValueError):
+        encode_blocks(header, [Block(0x73, b"", b""), error])
+    with pytest.raises(ProtocolError):
+        parse_blocks(packet + bytes(3))
+
+
+@pytest.mark.parametrize("header", [Header(0xA2), Header(0xA2, flags=0x80), Header(0xA2, status=1)])
+def test_empty_andx_prefix_is_not_optional_for_requests_or_success(header):
+    with pytest.raises(ProtocolError):
+        parse_blocks(header.encode() + bytes(3))
+    with pytest.raises(ValueError):
+        encode_blocks(header, [Block(0xA2, b"", b"")])
+
+
+def test_nonempty_andx_error_still_requires_prefix():
+    header = Header(0xA2, status=0xC0000034, flags=0x80)
+    with pytest.raises(ProtocolError):
+        parse_blocks(header.encode() + bytes.fromhex("00 0100 01"))
+    with pytest.raises(ValueError):
+        encode_blocks(header, [Block(0xA2, b"", b"x")])
