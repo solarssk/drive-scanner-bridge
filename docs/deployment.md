@@ -7,6 +7,7 @@ page also covers rollback and backup.
 ## Contents
 
 - [Before you start](#before-you-start)
+- [Rehearse the single-service layout](#rehearse-the-single-service-layout)
 - [Choose an install path](#choose-an-install-path)
 - [Install with Docker Compose](#install-with-docker-compose)
 - [Install with Portainer](#install-with-portainer)
@@ -30,6 +31,50 @@ The image is published to `ghcr.io/solarssk/drive-scanner-bridge` for `linux/amd
 > [!TIP]
 > If the package is private, log in once with `docker login ghcr.io` and a GitHub personal
 > access token with the `read:packages` scope.
+
+## Rehearse the single-service layout
+
+Use a fresh checkout on a disposable Docker host. Leave the working stack,
+its IP and its volumes alone. Run [compose.preflight.yml](../compose.preflight.yml)
+by itself. Combining it with the release file would retain the Samba service.
+
+1. Check that the project name `scanner-preflight`, the network name
+   `scanner-preflight-lan` and subnet `192.0.2.0/24` are unused. Build the
+   current checkout and create two synthetic files readable by UID 1048.
+
+   ```bash
+   docker build -t scanner-drive-bridge-uploader:ci ./uploader
+   docker network create --internal --subnet 192.0.2.0/24 scanner-preflight-lan
+   mkdir preflight-secrets
+   printf '%s' synthetic-drive > preflight-secrets/synology_password
+   printf '%s' synthetic-scanner > preflight-secrets/smb1_password
+   chmod 755 preflight-secrets
+   chmod 644 preflight-secrets/smb1_password preflight-secrets/synology_password
+   ```
+
+2. Check that the only service is `drive-uploader`. Run the check and
+   look for `Deployment settings valid.` and exit code 0.
+
+   ```bash
+   candidate=(docker compose -p scanner-preflight --env-file .env.preflight.example -f compose.preflight.yml)
+   "${candidate[@]}" config --services
+   "${candidate[@]}" up --exit-code-from drive-uploader
+   ```
+
+3. Inspect the stopped container and its two project volumes. Release the
+   test network after checking that no other test depends on it.
+
+   ```bash
+   "${candidate[@]}" ps -a
+   "${candidate[@]}" down
+   docker network rm scanner-preflight-lan
+   ```
+
+The check leaves the named test volumes in place. CI also claims the address
+with a disposable container before and after the check. This exercises Docker
+address allocation only. It opens no SMB listener and performs no Drive upload.
+Keep the [rollback plan](#roll-back) and verify authentication, scanner delivery
+and restoration on copies before changing the default stack.
 
 ## Choose an install path
 

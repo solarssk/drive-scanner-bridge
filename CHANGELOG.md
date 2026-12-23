@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add a [single-service Compose rehearsal](docs/deployment.md#rehearse-the-single-service-layout)
+  with separate test volumes and a disposable scanner network.
+
 - Check scanner and Drive settings offline with the optional
   [deployment preflight](docs/configuration.md#check-the-planned-deployment).
 

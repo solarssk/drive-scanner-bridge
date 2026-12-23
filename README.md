@@ -68,6 +68,10 @@ See [docs/architecture.md](docs/architecture.md) for the details.
 
 ## Quick start
 
+The published stack still needs Samba. To check the proposed single-container
+layout on an isolated host, follow the [Compose rehearsal](docs/deployment.md#rehearse-the-single-service-layout).
+The rehearsal exits without accepting scans.
+
 You need Docker on the NAS, the Docker network `smb1_network`, and the Team Folder
 `printer` in Synology Drive. The full procedure, including Portainer, is in
 [docs/deployment.md](docs/deployment.md).

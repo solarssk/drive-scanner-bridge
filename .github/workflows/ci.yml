@@ -171,6 +171,26 @@ jobs:
           tags: scanner-drive-bridge-uploader:ci
       - name: Exercise packaged connection check offline
         run: docker run --rm --network none -i --entrypoint python3 scanner-drive-bridge-uploader:ci - < scripts/check_packaged_connection.py
+      - name: Rehearse single-service address handoff and return
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          export COMPOSE_FILE=compose.preflight.yml
+          export COMPOSE_PROJECT_NAME=scanner-preflight
+          mkdir preflight-secrets
+          printf '%s' synthetic-drive > preflight-secrets/synology_password
+          printf '%s' synthetic-scanner > preflight-secrets/smb1_password
+          docker network create --internal --subnet 192.0.2.0/24 scanner-preflight-lan
+          # A disposable stand-in owns the address on either side of the check.
+          claim_address() {
+            docker run --rm --network scanner-preflight-lan --ip 192.0.2.20 \
+              --entrypoint python3 scanner-drive-bridge-uploader:ci -c 'import socket; socket.create_server(("192.0.2.20", 8080)).close()'
+          }
+          claim_address
+          docker compose --env-file .env.preflight.example up --exit-code-from drive-uploader
+          docker compose --env-file .env.preflight.example down
+          claim_address
+          docker network rm scanner-preflight-lan
       - name: Exercise packaged receiver on both SMB ports
         timeout-minutes: 5
         run: |
@@ -284,3 +304,18 @@ jobs:
           SYNOLOGY_HOST=https://192.0.2.10:5001
           EOF
           docker compose config > /dev/null
+          candidate=(docker compose --env-file .env.preflight.example -f compose.preflight.yml)
+          "${candidate[@]}" config --format json | jq -e '
+            (.services | keys == ["drive-uploader"]) and
+            (.services["drive-uploader"] |
+              .read_only and .cap_drop == ["ALL"] and .cap_add == ["NET_BIND_SERVICE"] and
+              .security_opt == ["no-new-privileges:true"] and
+              (has("ports") or has("depends_on") | not) and
+              (.networks | keys == ["default", "smb1_network"]) and
+              .networks.smb1_network.ipv4_address == .environment.SMB1_STATIC_IP and
+              (.volumes | map([.source,.target]) | contains([["scanner_incoming","/incoming"],["uploader_state","/data"]])) and
+              any(.volumes[]; .target == "/run/secrets" and .read_only))'
+          if SMB1_SCANNER_IP='' "${candidate[@]}" config -q; then
+            echo "Missing scanner address was accepted" >&2
+            exit 1
+          fi

@@ -11,3 +11,4 @@ uploader/coverage.xml
 uploader/.coverage
 .scannerwork/
 uploader/build/
+/preflight-secrets/

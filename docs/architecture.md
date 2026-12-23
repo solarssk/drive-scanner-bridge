@@ -220,6 +220,14 @@ SQLite stores the failure count separately from upload attempts. A failed
 hash read advances the delay across restarts without recording a new upload
 attempt. Confirmed delivery resets the failure count.
 
+### Single-service rehearsal
+
+The [rehearsal](deployment.md#rehearse-the-single-service-layout) attaches
+`drive-uploader` to both the project bridge and an isolated scanner network.
+The fixed address belongs to the service on the scanner network. The project
+has its own `scanner_incoming` and `uploader_state` volumes. Its only process
+validates settings and exits before the worker starts.
+
 ## The scanner side
 
 The scanner configuration does not change. It connects to the same fixed `SMB1_STATIC_IP`

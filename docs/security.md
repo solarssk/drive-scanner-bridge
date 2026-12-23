@@ -85,6 +85,13 @@ Set in `docker-compose.yml` for `drive-uploader`:
 - No published ports and no Docker socket.
 - Not on `smb1_network`. It needs only outbound HTTPS to the DSM port of the NAS.
 
+The [isolated rehearsal](deployment.md#rehearse-the-single-service-layout)
+models the proposed service with all capabilities dropped except
+`NET_BIND_SERVICE` for low ports. It publishes no host ports. The check
+reads synthetic files only. A successful check establishes neither scanner
+identity nor network isolation. Keep the existing receiver until both have
+been verified independently.
+
 ## Image build
 
 The `Dockerfile` is a multi-stage build:

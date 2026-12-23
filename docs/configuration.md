@@ -160,6 +160,12 @@ Before migration, verify on the isolated scanner network that the printer can
 connect and that another client and the DSM-facing network cannot reach either
 TCP 445 or 139.
 
+The [standalone rehearsal](deployment.md#rehearse-the-single-service-layout)
+uses [.env.preflight.example](../.env.preflight.example). Both IPv4 values
+and the HTTPS origin are mandatory. The read-only mount comes from
+`preflight-secrets/` under the project directory. Keep the two synthetic
+filenames shown in the rehearsal. The legacy Samba password is unused.
+
 ## Compose-only settings
 
 These are used by `docker-compose.yml` itself and never reach the service.
