@@ -1,0 +1,49 @@
+# Standalone rehearsal only. Never layer this over docker-compose.yml.
+name: scanner-preflight
+services:
+  drive-uploader:
+    image: scanner-drive-bridge-uploader:ci
+    pull_policy: never
+    entrypoint: ["python3", "-m", "scanner_drive_bridge.smb1_server.preflight", "--deployment"]
+    healthcheck:
+      disable: true
+    restart: "no"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs:
+      - /tmp
+    networks:
+      default: {}
+      smb1_network:
+        ipv4_address: ${SMB1_STATIC_IP:?Set the spare receiver IPv4 address}
+    environment:
+      SMB1_STATIC_IP: ${SMB1_STATIC_IP:?Set the spare receiver IPv4 address}
+      SMB1_SCANNER_IP: ${SMB1_SCANNER_IP:?Set the scanner IPv4 address}
+      SMB1_PASSWORD_FILE: /run/secrets/smb1_password
+      SYNOLOGY_HOST: ${SYNOLOGY_HOST:?Set the Drive HTTPS origin}
+      SYNOLOGY_USERNAME: ${SYNOLOGY_USERNAME:-prt01}
+      SYNOLOGY_PASSWORD_FILE: /run/secrets/synology_password
+      SYNOLOGY_CA_FILE: ${SYNOLOGY_CA_FILE:-}
+      SYNOLOGY_VERIFY_TLS: ${SYNOLOGY_VERIFY_TLS:-true}
+      SYNOLOGY_DESTINATION: ${SYNOLOGY_DESTINATION:-/team-folders/printer}
+    volumes:
+      - scanner_incoming:/incoming
+      - uploader_state:/data
+      - type: bind
+        source: ${PROJECT_DIR:-.}/preflight-secrets
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  smb1_network:
+    external: true
+    name: scanner-preflight-lan
+
+volumes:
+  scanner_incoming:
+  uploader_state:
