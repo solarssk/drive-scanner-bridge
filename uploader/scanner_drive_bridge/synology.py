@@ -7,7 +7,7 @@ is exactly how this NAS is reached), and it pulls in an unrelated hard
 dependency on Selenium for a spreadsheet-conversion feature this service
 never uses. This module re-implements only the handful of calls the bridge
 needs, directly on top of `requests`, with TLS verification always
-explicit and API versions discovered from the NAS itself (via
+mandatory and API versions discovered from the NAS itself (via
 SYNO.API.Info) instead of hardcoded -- which also hedges against
 version-mismatch errors like the wrapper's open, unresolved "error_code
 103 at login" issue.
@@ -15,10 +15,11 @@ version-mismatch errors like the wrapper's open, unresolved "error_code
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, BinaryIO, Optional
 
 import requests
+
+from .config import validate_transport
 
 logger = logging.getLogger(__name__)
 
@@ -66,17 +67,8 @@ def _shape_of(data: Any) -> Any:
     return type(data).__name__
 
 
-def _redact(text: str) -> str:
-    """Strip query strings from any URL-shaped substring in `text`.
-
-    `requests`/`urllib3` exceptions (connection errors, timeouts) embed the
-    full request URL -- including query parameters -- in their message. We
-    only ever put non-secret values (api/version/method/path) in the query
-    string (see `login`, which deliberately sends credentials via the POST
-    body instead), but this is kept as defense in depth so a future call
-    can never leak a secret into logs through an exception message.
-    """
-    return re.sub(r"\?\S*", "?<redacted>", text)
+class TransportError(SynologyAPIError):
+    """The configured endpoint cannot be used for this connection."""
 
 
 class SynologyDriveClient:
@@ -92,6 +84,7 @@ class SynologyDriveClient:
         timeout: float = 30.0,
         session: Optional[Any] = None,
     ) -> None:
+        validate_transport(host, verify, ca_file)
         self._host = host.rstrip("/")
         self._username = username
         self._password = password
@@ -101,12 +94,7 @@ class SynologyDriveClient:
         self._sid: Optional[str] = None
         self._api_versions: dict[str, int] = {}
 
-        if ca_file:
-            self._verify: Any = ca_file
-        else:
-            self._verify = verify
-            if not verify:
-                logger.warning("TLS certificate verification is DISABLED for Synology API requests")
+        self._verify = ca_file or verify
 
     @property
     def authenticated(self) -> bool:
@@ -140,14 +128,21 @@ class SynologyDriveClient:
         url = f"{self._host}/webapi/{cgi}"
         try:
             if http_method == "GET":
-                resp = self._session.get(url, params=query, timeout=self._timeout, verify=self._verify)
+                resp = self._session.get(
+                    url, params=query, timeout=self._timeout, verify=self._verify, allow_redirects=False,
+                )
             else:
                 resp = self._session.post(
-                    url, params=query, data=data, files=files, timeout=self._timeout, verify=self._verify
+                    url, params=query, data=data, files=files, timeout=self._timeout, verify=self._verify,
+                    allow_redirects=False,
                 )
-        except requests.RequestException as exc:
-            raise SynologyAPIError(f"network error calling {api}.{method}: {_redact(str(exc))}") from exc
+        except requests.exceptions.SSLError:
+            raise TransportError("TLS handshake failed") from None
+        except requests.RequestException:
+            raise SynologyAPIError(f"network error calling {api}.{method}") from None
 
+        if 300 <= resp.status_code < 400:
+            raise TransportError("configure the final HTTPS endpoint directly")
         try:
             resp.raise_for_status()
         except requests.HTTPError as exc:
@@ -183,6 +178,8 @@ class SynologyDriveClient:
                 params={"query": ",".join(_DEFAULT_API_VERSIONS)},
                 auth_required=False,
             )
+        except TransportError:
+            raise
         except SynologyAPIError as exc:
             logger.warning("could not discover Synology API versions, using defaults: %s", exc)
             return

@@ -96,7 +96,7 @@ The settings you are most likely to change are below. All of them, with defaults
 |---|---|---|
 | `SYNOLOGY_HOST` | required | URL of the NAS, for example `https://192.0.2.10:5001` |
 | `SYNOLOGY_DESTINATION` | `/team-folders/printer` | Drive path that receives the scans |
-| `SYNOLOGY_VERIFY_TLS` | `true` | Verify the NAS certificate. Keep it on. |
+| `SYNOLOGY_VERIFY_TLS` | `true` | Required. Use a [trusted NAS certificate](docs/security.md#tls-to-the-nas). |
 | `DELETE_AFTER_UPLOAD` | `true` | Remove the local file after a confirmed upload |
 | `TIMESTAMP_UPLOAD_FILENAME` | `false` | Prefix uploaded names with today's date |
 

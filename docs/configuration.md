@@ -40,13 +40,13 @@ them once, at start, so restart it after a change.
 
 | Setting | Default | In .env | Meaning |
 |---|---|---|---|
-| `SYNOLOGY_HOST` | none, **required** | yes | URL of the NAS DSM, for example `https://192.0.2.10:5001`. |
+| `SYNOLOGY_HOST` | none, **required** | yes | Direct HTTPS origin of DSM, for example `https://192.0.2.10:5001`. |
 | `SYNOLOGY_USERNAME` | `prt01` in compose, **required** in the service | yes | DSM account that owns the uploads. |
 | `SYNOLOGY_PASSWORD_FILE` | `/run/secrets/synology_password` | no | File with the DSM password. **Required**: one of `SYNOLOGY_PASSWORD` or this file. |
 | `SYNOLOGY_PASSWORD` | none | no | The password itself. Use the file in real deployments. |
 | `SYNOLOGY_DESTINATION` | `/team-folders/printer` | yes | Drive path that receives the files. The Team Folder must already exist. |
-| `SYNOLOGY_VERIFY_TLS` | `true` | yes | Verify the NAS certificate. Leave it on; see [security.md](security.md#tls-to-the-nas). |
-| `SYNOLOGY_CA_FILE` | `/run/secrets/synology_ca` | no | CA certificate for a self-signed or internal CA. Ignored (with a warning) if the file is missing. |
+| `SYNOLOGY_VERIFY_TLS` | `true` | yes | Required for all connections. See [security.md](security.md#tls-to-the-nas). |
+| `SYNOLOGY_CA_FILE` | empty | yes | Optional PEM bundle path inside the container. Explicit paths must be readable and valid. When empty, use `/run/secrets/synology_ca` if present, otherwise use default trust. |
 | `SYNOLOGY_OTP_CODE` | none | no | A fixed one-time code. Supported for completeness, useless for ongoing use; see [security.md](security.md#two-factor-authentication). |
 | `CONFLICT_ACTION` | `autorename` | yes | What Synology does when a file with the same name exists. `autorename` never overwrites. |
 | `HTTP_TIMEOUT_SECONDS` | `30` | no | Timeout of each request to the NAS. |

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from scanner_drive_bridge.config import ConfigError
 from scanner_drive_bridge.synology import SynologyAPIError, SynologyDriveClient, UploadRejected, _extract_items
 
 
@@ -27,13 +28,15 @@ class FakeSession:
         self._responses = list(responses)
         self.calls = []
 
-    def get(self, url, params=None, timeout=None, verify=None):
+    def get(self, url, params=None, timeout=None, verify=None, allow_redirects=True):
+        assert allow_redirects is False
         self.calls.append(
             {"method": "GET", "url": url, "params": params, "timeout": timeout, "verify": verify}
         )
         return self._next()
 
-    def post(self, url, params=None, data=None, files=None, timeout=None, verify=None):
+    def post(self, url, params=None, data=None, files=None, timeout=None, verify=None, allow_redirects=True):
+        assert allow_redirects is False
         self.calls.append(
             {
                 "method": "POST", "url": url, "params": params, "data": data, "files": files,
@@ -130,16 +133,32 @@ def test_verify_tls_true_by_default():
     assert session.calls[0]["verify"] is True
 
 
-def test_verify_tls_false_logs_warning(caplog):
-    caplog.set_level(logging.WARNING)
-    make_client([], verify=False)
-    assert any("DISABLED" in record.message for record in caplog.records)
+def test_client_refuses_disabled_verification():
+    with pytest.raises(ConfigError, match="SYNOLOGY_VERIFY_TLS"):
+        make_client([], verify=False)
 
 
 def test_ca_file_used_as_verify_argument():
-    client, session = make_client([_discovery_response(), _login_response()], ca_file="/run/secrets/synology_ca")
+    bundle = requests.certs.where()
+    client, session = make_client([_discovery_response(), _login_response()], ca_file=bundle)
     client.login()
-    assert session.calls[0]["verify"] == "/run/secrets/synology_ca"
+    assert all(call["verify"] == bundle for call in session.calls)
+
+
+@pytest.mark.parametrize("failure", [
+    requests.exceptions.SSLError("untrusted private-marker"),
+    FakeResponse({}, status_code=307),
+])
+@pytest.mark.parametrize("discovered", [False, True])
+def test_transport_failure_stops_login(failure, discovered, caplog):
+    responses = [_discovery_response()] if discovered else []
+    client, session = make_client([*responses, failure])
+    with pytest.raises(SynologyAPIError) as error:
+        client.login()
+    assert "private-marker" not in str(error.value)
+    assert "private-marker" not in caplog.text
+    assert not client.authenticated
+    assert len(session.calls) == len(responses) + 1
 
 
 def test_upload_file_success_returns_data():

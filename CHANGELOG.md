@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Require a direct [verified HTTPS connection](docs/security.md#tls-to-the-nas)
+  to DSM. Check the NAS certificate and any custom CA bundle before upgrading.
+
 ### Added
 
 - Check the receiver and scanner IPv4 addresses before migrating to the embedded
