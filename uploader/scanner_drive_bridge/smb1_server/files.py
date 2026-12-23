@@ -1,0 +1,120 @@
+"""Publish a scanner transfer only after a successful close on a private inbox."""
+
+import os
+import tempfile
+from pathlib import Path
+from types import TracebackType
+
+from ..scanner import _IGNORED_SUFFIXES
+from .errors import ProtocolError
+
+_MAX_RANGES = 256
+
+
+def sanitize_filename(name: str) -> str:
+    """Accept a leaf name, optionally rooted at the SMB share."""
+    leaf = name.removeprefix("\\")
+    if (
+        not leaf
+        or leaf.startswith((".", "~"))
+        or leaf.endswith((" ", "."))
+        or any(c in "/\\:" or not c.isprintable() for c in leaf)
+        or Path(leaf).suffix.lower() in _IGNORED_SUFFIXES
+        or len(leaf.encode("utf-8")) > 255
+        or len(Path(leaf).suffix.encode("utf-8")) > 32
+    ):
+        raise ProtocolError("unsupported scan filename")
+    return leaf
+
+
+def _add_range(ranges: list[tuple[int, int]], start: int, end: int) -> list[tuple[int, int]]:
+    """Coalesce adjacent writes and bound memory even for sparse transfers."""
+    merged: list[tuple[int, int]] = []
+    for left, right in sorted([*ranges, (start, end)]):
+        if merged and left <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], right))
+        else:
+            merged.append((left, right))
+    if len(merged) > _MAX_RANGES:
+        raise ProtocolError("too many disjoint writes")
+    return merged
+
+
+class IncomingFileWriter:
+    """One writer per open file. Connection teardown must abort unclosed files."""
+
+    def __init__(self, inbox: Path, name: str, *, max_bytes: int):
+        if max_bytes <= 0:
+            raise ValueError("max_bytes must be positive")
+        self.target = inbox / sanitize_filename(name)
+        self._limit = max_bytes
+        self._ranges: list[tuple[int, int]] = []
+        self._fd, path = tempfile.mkstemp(prefix=".smb-", suffix=".partial", dir=inbox)
+        self._temp = Path(path)
+
+    def __enter__(self) -> "IncomingFileWriter":
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> None:
+        self.abort()
+
+    def _ensure_open(self) -> None:
+        if self._fd < 0:
+            raise ProtocolError("transfer is closed")
+
+    def write(self, offset: int, data: bytes) -> None:
+        self._ensure_open()
+        try:
+            end = offset + len(data)
+            if offset < 0 or end > self._limit:
+                raise ProtocolError("write outside transfer limit")
+            if not data:
+                return
+            ranges = _add_range(self._ranges, offset, end)
+            if os.pwrite(self._fd, data, offset) != len(data):
+                raise OSError("incomplete scan write")
+            self._ranges = ranges
+        except (OSError, ProtocolError):
+            self.abort()
+            raise
+
+    def abort(self) -> None:
+        self._release_temp()
+
+    def _release_temp(self) -> None:
+        if self._fd < 0:
+            return
+        fd, self._fd = self._fd, -1
+        try:
+            os.close(fd)
+        finally:
+            self._temp.unlink(missing_ok=True)
+
+    def _publish(self) -> Path:
+        # link() creates the final directory entry atomically and never replaces
+        # a queued file or follows a pre-existing destination symlink.
+        try:
+            os.link(self._temp, self.target)
+            return self.target
+        except FileExistsError:
+            suffix = self.target.suffix
+            fallback = self.target.with_name(f"scan-{self._temp.stem.removeprefix('.smb-')}{suffix}")
+            os.link(self._temp, fallback)
+            return fallback
+
+    def close_and_promote(self) -> Path:
+        self._ensure_open()
+        try:
+            if len(self._ranges) != 1 or self._ranges[0][0] != 0:
+                raise ProtocolError("empty or incomplete scan")
+            os.fsync(self._fd)
+            directory = os.open(self.target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                result = self._publish()
+                self._release_temp()
+                os.fsync(directory)
+                return result
+            finally:
+                os.close(directory)
+        finally:
+            self._release_temp()
