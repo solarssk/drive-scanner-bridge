@@ -106,6 +106,12 @@ a separate mount. Each probe writes and syncs one byte in a temporary file.
 An unverified delivery reports unhealthy immediately. Idle time since the
 last upload does not trigger an alert. See [recovery steps](troubleshooting.md#the-health-check-reports-unhealthy).
 
+With the embedded receiver active, the worker reports local listener status
+for TCP 445 and 139 and flags an accept loop without progress for over 30 seconds.
+The check also counts queued files and reserved partial bytes against the
+1,000,000,000-byte limit. It does not probe network reachability from the printer.
+Uploader-only deployments skip these receiver checks.
+
 Run the check by hand with
 `docker compose exec drive-uploader python3 -m scanner_drive_bridge.main healthcheck`.
 

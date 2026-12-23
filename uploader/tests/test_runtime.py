@@ -16,6 +16,7 @@ def runtime(make_config, monkeypatch):
     client.list_team_folders.return_value = [{"name": "printer"}]
     monkeypatch.setattr(main, "SynologyDriveClient", Mock(return_value=client))
     server = Mock()
+    server.return_value.status.return_value = "ready"
     monkeypatch.setattr(main, "SMB1Server", server)
     return config, client, server
 
@@ -50,7 +51,8 @@ def test_service_lifetime(runtime, signum, monkeypatch):
     assert handler.admit is admit
     assert events == ["start", "poll", "stop", "close"]
     assert signal.getsignal(signum) is previous
-    assert main.main(["healthcheck"]) == 0
+    server.return_value.status.assert_called_once()
+    assert main.main(["healthcheck"]) == 1
     server.assert_called_once()
 
 

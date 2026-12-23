@@ -37,6 +37,9 @@ for port in 445 139; do
     --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
 done
 wait_for_log 'Both scans received'
+docker exec "$container" python3 -c 'import json; assert json.load(open("/data/heartbeat.json"))["receiver_status"] == "ready"'
+docker exec -e SYNOLOGY_HOST=https://drive.invalid -e SYNOLOGY_USERNAME=test-account \
+  -e SYNOLOGY_PASSWORD=test-credential "$container" python3 -m scanner_drive_bridge.main healthcheck
 docker kill --signal TERM "$container" >/dev/null
 status=$(timeout 60 docker wait "$container")
 [[ "$status" == 0 ]]
