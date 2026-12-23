@@ -54,7 +54,7 @@ SonarCloud and Codecov are Tier 3 items that were added deliberately.
 | 2 | CONTRIBUTING.md, PR template, CODEOWNERS | ✅ |
 | 2 | "Documentation impact" in the PR template, checked in CI against the diff | ✅ `docs-impact.yml` |
 | 2 | Documentation checks (links, anchors, style, settings table) | ✅ in the unit tests |
-| 2 | The playbook's `verify-tier` runs against this repo | ✅ `verify-standard.yml`, pinned to v0.2.0 |
+| 2 | The playbook's `verify-tier` runs against this repo | ✅ `verify-standard.yml`, pinned to v0.3.0 |
 | 2 | Badge row (CI, release, license) | ✅ |
 | 2 | README follows the playbook README standard, depth in `docs/` | ✅ |
 | 2 | `AGENTS.md` with the standard pointer, `CLAUDE.md` that imports it | ✅ |
@@ -104,7 +104,7 @@ requiring them would leave those pull requests blocked for good.
 - Every entry has a `cooldown` of 7 days, so a version published minutes ago is not proposed
   before it has had time to be pulled if it was compromised. Security updates ignore it.
 - `docker-compose.yml` is not watched on purpose: its only third-party image is
-  `dperson/samba:latest`, a floating tag Dependabot cannot track, and 0.2.0 removes that
+  `dperson/samba:latest`, a floating tag Dependabot cannot track, and the 1.0.0 plan removes that
   container.
 - Dependabot PRs do **not** receive repository Actions secrets, so the `Code quality` job
   skips its Sonar and Codecov steps. Those are report-only, so the PR is mergeable once the
