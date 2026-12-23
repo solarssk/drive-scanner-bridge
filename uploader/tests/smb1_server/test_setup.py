@@ -2,9 +2,10 @@ from struct import pack_into
 
 import pytest
 
+from scanner_drive_bridge.smb1_server.connection import Session
 from scanner_drive_bridge.smb1_server.errors import ProtocolError
 from scanner_drive_bridge.smb1_server.setup import validate_setup
-from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks
+from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks, parse_blocks
 
 TREE = Block(0x75, bytes(6) + b"\1\0", b"\0\\\\scanner\\scans\0A:\0")
 FIELDS = b"scanner\0\0device\0\0"
@@ -56,3 +57,80 @@ def test_invalid_setup(packet):
 
 def test_opaque_fields_are_skipped():
     validate_setup(request(b"\xff\0\xfe" + FIELDS, sizes=(2, 1)))
+
+
+def establish(path, packet, admit):
+    return Session.establish(packet, admit=admit, share="scans", inbox=path, max_bytes=1024)
+
+
+@pytest.mark.parametrize("tid", [0, 0xFFFF])
+def test_setup_then_separate_tree(tmp_path, tid):
+    packet = request(tid=tid, mid=7, pid_high=4, pid_low=5, flags2=0x4000)
+    seen = []
+
+    def admit(raw):
+        seen.append(raw)
+        return 29
+
+    client, reply = establish(tmp_path, packet, admit)
+    assert seen == [packet]
+    assert Header.parse(reply) == Header(0x73, flags=0x80, flags2=0x4000, uid=29, mid=7, pid_high=4, pid_low=5)
+    assert reply[32:] == b"\x03\xff\0\0\0\0\0\x03\0" + bytes(3)
+    with client:
+        response = client.handle(encode_blocks(Header(0x75, uid=29), [TREE]))
+        assert Header.parse(response).tid
+        with pytest.raises(ProtocolError):
+            client.handle(packet)
+
+
+@pytest.mark.parametrize("decision", [None, False, True])
+def test_denial_precedes_tree_processing(tmp_path, decision):
+    bad_tree = Block(0x75, bytes(8), b"")
+    with pytest.raises(ProtocolError, match="admission denied"):
+        establish(tmp_path, request(chain=(bad_tree,)), lambda _: decision)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("packet", [request(status=5), request(uid=5), request()[:-1]])
+def test_invalid_request_never_reaches_admission(tmp_path, packet):
+    with pytest.raises(ProtocolError):
+        establish(tmp_path, packet, lambda _: pytest.fail("unexpected admission"))
+
+
+def unicode_chain(gap, pad):
+    fields = b"\0" + FIELDS.decode().encode("utf-16-le")
+    path = "\\\\scanner\\scans\0".encode("utf-16-le")
+    tree = Block(0x75, TREE.words, b"\0" + pad + path + b"A:\0")
+    packet = bytearray(request(fields, flags2=0x8000, chain=(tree,)))
+    offset = len(request(fields, flags2=0x8000))
+    packet[offset:offset] = gap
+    pack_into("<H", packet, 35, offset + len(gap))
+    return bytes(packet)
+
+
+@pytest.mark.parametrize("packet,offset", [
+    (request(chain=(TREE,)), 44),
+    (unicode_chain(b"", b""), 48),
+    (unicode_chain(b"\0", b"\0"), 48),
+])
+def test_chained_setup_assigns_usable_tree(tmp_path, packet, offset):
+    client, reply = establish(tmp_path, packet, lambda _: 29)
+    header = Header.parse(reply)
+    assert header.uid == 29 and header.tid and header.flags == 0x80
+    setup, tree = parse_blocks(reply)
+    assert setup.words == bytes([0x75, 0, offset, 0, 0, 0])
+    assert setup.data == bytes(offset - 41)
+    assert tree.command == 0x75 and tree.data.startswith(b"A:\0")
+    with client:
+        drop = encode_blocks(Header(0x71, uid=29, tid=header.tid), [Block(0x71, b"", b"")])
+        assert Header.parse(client.handle(drop)).status == 0
+
+
+@pytest.mark.parametrize("packet", [
+    unicode_chain(b"\0", b""),
+    request(chain=(Block(0x75, TREE.words, TREE.data.replace(b"scans", b"other")),)),
+])
+def test_invalid_chained_share_returns_no_session(tmp_path, packet):
+    with pytest.raises(ProtocolError):
+        establish(tmp_path, packet, lambda _: 29)
+    assert not list(tmp_path.iterdir())
