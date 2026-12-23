@@ -1,5 +1,7 @@
+import json
 import logging
 from io import BytesIO
+from pathlib import Path
 
 import requests
 
@@ -249,3 +251,23 @@ def test_extract_items_handles_multiple_shapes():
     assert _extract_items({"list": [1]}) == [1]
     assert _extract_items({"unknown": 123}) == []
     assert _extract_items(None) == []
+
+
+def test_drive_404_discovery_selects_advertised_versions():
+    # Only discovery was captured on DSM. All other replies are synthetic.
+    fixture = Path(__file__).with_name("fixtures") / "drive-4.0.4-discovery.json"
+    discovered = FakeResponse(json.loads(fixture.read_text(encoding="utf-8")))
+    empty = FakeResponse({"success": True, "data": []})
+    uploaded = FakeResponse({"success": True, "data": {"name": "sample.pdf", "file_id": "test-id"}})
+    client, session = make_client([discovered, _login_response(), empty, empty, uploaded])
+    client.login()
+    assert client.list_team_folders() == []
+    destination = "/team-folders/example"
+    assert client.list_folder(destination) == []
+    result = client.upload_file(BytesIO(b"sample"), "sample.pdf", destination)
+    assert result["file_id"] == "test-id"
+    assert [(call["params"]["method"], call["params"]["version"]) for call in session.calls] == [
+        ("query", 1), ("login", 7), ("list", 1), ("list", 11), ("upload", 11),
+    ]
+    assert session.calls[-1]["data"]["path"] == destination + "/sample.pdf"
+    assert session.calls[-1]["data"]["type"] == "file"
