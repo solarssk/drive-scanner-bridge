@@ -116,3 +116,25 @@ def test_session_starts_only_after_final_token(monkeypatch, tmp_path, flags, pri
     assert [(r.uid, r.status) for r in replies] == [(0, 0), (42, 0xC0000016), (42, 0)]
     session.assert_called_once_with(uid=42, share="printshare", inbox=tmp_path, max_bytes=auth.MAX_SCAN_BYTES)
     session.return_value.serve.assert_called_once()
+
+
+def test_missing_gssapi_reports_configuration_error(monkeypatch):
+    monkeypatch.setattr(auth.importlib, "import_module", Mock(side_effect=ImportError))
+    with pytest.raises(ConfigError, match="python3-gssapi"), auth.credentials("synthetic-test"):
+        pytest.fail("started without GSSAPI")
+
+
+def test_netbios_refuses_classic_setup_before_acceptor(monkeypatch, tmp_path):
+    from scanner_drive_bridge.smb1_server.netbios import encode_name
+
+    prefix = b"\x81\0\0D" + encode_name("server", 32) + encode_name("scanner", 0)
+    source = BytesIO(prefix + encode_message(offer(0)))
+    client = Mock()
+    client.recv.side_effect = source.read
+    module = Mock()
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
+    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.NETBIOS)
+    positive, refusal = client.sendall.call_args_list
+    assert positive.args[0] == auth.POSITIVE_RESPONSE
+    assert refusal.args[0] == auth._offer(offer(0), bytes(16))[0]
+    module.Credentials.assert_not_called()
