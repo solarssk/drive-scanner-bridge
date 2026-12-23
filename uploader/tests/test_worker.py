@@ -802,3 +802,47 @@ def test_reused_path_during_upload_keeps_replacement(make_config):
     assert state.get(_sha(b"first")).state == "uploaded"
     assert path.read_bytes() == b"other"
     state.close()
+
+
+def test_local_open_failure_retries_without_checking_drive(make_config, monkeypatch):
+    config = make_config()
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"page")
+    digest = _sha(b"page")
+    client = FakeSynologyClient()
+    worker, state, clock = _build_worker(config, client)
+    original_open = type(path).open
+    reads = 0
+
+    def temporary_failure(target, *args, **kwargs):
+        nonlocal reads
+        if target == path:
+            reads += 1
+            if reads in (2, 3):  # upload open, then the first retry's hash read
+                raise PermissionError("temporarily locked")
+        return original_open(target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "open", temporary_failure)
+        worker._handle_new_stable_file(path)
+        row = state.get(digest)
+        assert row.state == "pending"
+        assert row.next_retry_at == clock.now + 5
+        clock.advance(5)
+        worker._attempt_upload_for_record(row)
+        retry = state.get(digest)
+        assert retry.state == "pending"
+        assert retry.next_retry_at > clock.now
+        assert retry.upload_name == row.upload_name
+
+    assert path.read_bytes() == b"page"
+    assert client.listings == []
+    assert client.upload_calls == []
+    clock.advance(retry.next_retry_at - clock.now)
+    worker._loop_once()
+    worker._loop_once()
+    assert client.upload_calls == [path.name]
+    assert client.listings == []
+    assert state.get(digest).state == "uploaded"
+    assert not path.exists()
+    state.close()

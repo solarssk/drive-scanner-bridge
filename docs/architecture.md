@@ -89,7 +89,7 @@ stateDiagram-v2
     stable --> pending: hashed, row created
     pending --> uploading: upload starts
     uploading --> uploaded: Drive accepted it
-    uploading --> pending: authentication rejected
+    uploading --> pending: local open failed or authentication rejected
     uploading --> unresolved: delivery uncertain
     unresolved --> uploaded: digest verified
     uploaded --> [*]: local file deleted
@@ -185,7 +185,7 @@ flowchart TD
 
 ## Retries
 
-An upload blocked by authentication backs off along `RETRY_BACKOFF_SECONDS`. With the default
+A local read failure before sending or an authentication rejection triggers backoff along `RETRY_BACKOFF_SECONDS`. With the default
 `5,15,30,60,300`, the waits and log messages look like this:
 
 | Failure number | 1 | 2 | 3 | 4 | 5 | 6 | 7 and later |

@@ -284,12 +284,8 @@ class Worker:
         path = self._config.incoming_dir / record.original_name
         try:
             digest, _size = hash_file(path)
-        except OSError:
-            logger.warning(
-                "pending file missing or unreadable, abandoning stale record file=%s", record.original_name
-            )
-            self._state.delete(record.sha256)
-            self._stability.forget(path)
+        except OSError as exc:
+            self._handle_upload_failure(record, exc)
             return
 
         if digest != record.sha256:
@@ -323,7 +319,14 @@ class Worker:
         self._state.mark_uploading(record.sha256, now, destination, upload_filename, self._account_key)
         logger.info("uploading %s to %s", upload_filename, destination)
         try:
-            with path.open("rb") as fh:
+            source = path.open("rb")
+        except OSError as exc:
+            self._handle_upload_failure(record, exc)
+            return
+
+        # Only failures after entering the client can mean a lost receipt.
+        try:
+            with source as fh:
                 result = self._client.upload_file(
                     fh,
                     filename=upload_filename,
