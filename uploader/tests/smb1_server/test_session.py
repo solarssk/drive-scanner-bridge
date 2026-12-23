@@ -1,10 +1,12 @@
 import os
+from io import BytesIO
 from struct import pack, unpack_from
 
 import pytest
 
 from scanner_drive_bridge.smb1_server.connection import Session
 from scanner_drive_bridge.smb1_server.errors import ProtocolError
+from scanner_drive_bridge.smb1_server.framing import Transport, encode_message, read_frame
 from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks, parse_blocks
 
 
@@ -198,3 +200,51 @@ def test_create_requires_exact_parameter_size(tmp_path, word_count):
         with pytest.raises(ProtocolError, match="invalid create parameters"):
             client.handle(message(0xA2, words, valid.data, tid=tid))
     assert not list(tmp_path.iterdir())
+
+
+def frames(*packets):
+    return BytesIO(b"".join(map(encode_message, packets)))
+
+
+@pytest.mark.parametrize("transport", list(Transport))
+def test_serve_stops_after_logoff(tmp_path, transport):
+    client = session(tmp_path)
+    tid, fid = start(client)
+    stream = frames(write(tid, fid), close(tid, fid), message(0x74, bytes(4)), connect())
+    replies = []
+    client.serve(stream, transport, replies.append)
+    assert [Header.parse(read_frame(BytesIO(reply), transport)).command for reply in replies] == [0x2F, 4, 0x74]
+    assert stream.read() == encode_message(connect())
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+
+
+@pytest.mark.parametrize("tail", [b"", b"\0\0", b"\0\0\0\x04ab"])
+def test_serve_aborts_on_eof(tmp_path, tail):
+    client = session(tmp_path)
+    tid, fid = start(client)
+    stream = BytesIO(encode_message(write(tid, fid)) + tail)
+    replies = []
+    with pytest.raises(ProtocolError, match="incomplete transport frame"):
+        client.serve(stream, Transport.DIRECT, replies.append)
+    assert len(replies) == 1
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_serve_timeout_sending_reply(tmp_path, published):
+    client = session(tmp_path)
+    tid, fid = start(client)
+    client.handle(write(tid, fid))
+
+    def timeout(reply):
+        raise TimeoutError
+
+    packet = close(tid, fid) if published else write(tid, fid)
+    with pytest.raises(TimeoutError):
+        client.serve(frames(packet), Transport.DIRECT, timeout)
+    if published:
+        assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+    else:
+        assert not list(tmp_path.iterdir())
+    with pytest.raises(ProtocolError):
+        client.handle(connect())
