@@ -3,6 +3,8 @@
 Rules for changing workflows, templates and repository automation. They add to the root
 [AGENTS.md](../AGENTS.md); where they differ, this file wins for files under `.github/`.
 
+[Pre-commit checks](#before-you-commit) · [Workflow rules](#workflow-rules) · [Restrictions](#what-not-to-do) · [Files](#files-here)
+
 ## Before you commit
 
 - Lint every workflow with `actionlint` (it includes `shellcheck`) and `zizmor .` (safety:

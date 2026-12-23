@@ -1,10 +1,17 @@
 # Releasing
 
-**In short:** merging a release pull request *is* the release. The automation creates the
-git tag, the GitHub Release and the container image, and closes the milestone. You only
-prepare the pull request.
+**In short:** merging a release PR starts publication. The owner checks both the release and the image run.
+
+| Situation | Next step |
+|---|---|
+| Preparing a version | [Update the version and run the dry build](#prepare-a-release) |
+| Tag exists but the image is missing | [Find the failure](#when-something-fails) |
+| Retrying a transient error | [Manual dispatch](#manual-use) |
 
 ## Contents
+
+<details>
+<summary>Jump to a section</summary>
 
 - [What a release produces](#what-a-release-produces)
 - [How the automation works](#how-the-automation-works)
@@ -12,6 +19,8 @@ prepare the pull request.
 - [When something fails](#when-something-fails)
 - [Manual use](#manual-use)
 - [Container registry (ghcr.io)](#container-registry-ghcrio)
+
+</details>
 
 ## What a release produces
 
@@ -53,22 +62,22 @@ SBOM from each scanned image, and the release workflow attaches them to the Rele
 
 ## Prepare a release
 
-1. Close or move every issue in the milestone. The milestone is named like the version,
+1. **Milestone.** Close or move every issue in the milestone. The milestone is named like the version,
    for example `0.1.7`.
-2. Bump the version everywhere it is written:
+2. **Version.** Bump the version everywhere it is written:
    - `uploader/pyproject.toml`
    - `uploader/scanner_drive_bridge/__init__.py`
    - the `image:` tag in `docker-compose.yml`
    - every image tag in the docs: `grep -rn "<old version>" README.md docs`
-3. In `CHANGELOG.md`, turn `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`. The heading
+3. **Release notes.** In `CHANGELOG.md`, turn `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`. The heading
    format is exact, because the release notes are built from it. Add a fresh empty
    `[Unreleased]` above it.
-4. Open a `release/X.Y.Z` pull request and wait for CI.
-5. Look at the `Build, scan, publish` dry run. It runs because a release PR changes
+4. **Review.** Open a `release/X.Y.Z` pull request and wait for CI.
+5. **Dry run.** Look at the `Build, scan, publish` dry run. It runs because a release PR changes
    `uploader/pyproject.toml`. It is not a required check, so check it yourself. It scans
    both platforms exactly as the release will, so a fixable finding shows up before the
    tag exists.
-6. The owner merges. Afterwards check that the `Release` run is green and that the tag
+6. **Publication.** The owner merges. Afterwards check that the `Release` run is green and that the tag
    appears under `github.com/solarssk?tab=packages`.
 
 ## When something fails
@@ -119,3 +128,7 @@ overwrites a version that is already on ghcr.io.
 - A pull request that touches the workflow, the Dockerfile, `requirements.txt` or
   `uploader/pyproject.toml` runs the same pipeline as a dry run. Both platforms are built
   and scanned, and nothing is pushed.
+
+---
+
+[All guides](README.md) · [Back to top](#releasing)

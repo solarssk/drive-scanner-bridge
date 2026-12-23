@@ -1,6 +1,9 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
+[Unreleased](#unreleased) · [0.1.7](#017---2026-10-09) · [All releases](https://github.com/solarssk/drive-scanner-bridge/releases) · [Upgrade guide](docs/deployment.md#update-to-a-new-release)
+
+Entries under **Unreleased** describe work on `main`. Choose the matching
+release heading to check what your installed image includes.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 

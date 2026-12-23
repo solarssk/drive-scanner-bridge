@@ -3,6 +3,10 @@
 Rules for writing and changing documentation. They add to the root
 [AGENTS.md](../AGENTS.md); where they differ, this file wins for files under `docs/`.
 
+## Contents
+
+[Placement](#where-things-go) · [Names](#file-names) · [Structure](#page-structure) · [Formatting](#use-the-format) · [Writing](#writing) · [Checks](#check-before-you-commit)
+
 ## Where things go
 
 | Content | Home |
@@ -38,13 +42,18 @@ Keep each fact in one place and link to it. The same fact in two pages drifts ap
 | Tables | Anything with two or more attributes per item: settings, files, workflows, comparisons |
 | Mermaid (`flowchart`, `stateDiagram-v2`, `sequenceDiagram`) | Flows, states, decisions. Keep each diagram small, and add a sentence that says what it shows. |
 | Callouts: `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` | The one thing the reader must not miss. At most one or two per page. |
-| `<details>` | Long optional detail, such as a rarely needed variant |
+| Expandable section | Long optional detail, such as a rarely needed variant |
 | Fenced code with a language | Every command and file excerpt |
 
 Do not use a long paragraph where a list, table or diagram would do. A paragraph is at
 most four or five lines.
 
 ## Writing
+
+- Start an operator guide with the task and the expected result. Link to the exact step.
+- Label development-only behavior and keep rehearsal steps separate from installation.
+- Keep tables narrow. Use expandable sections for optional background, leaving
+  prerequisites, warnings and recovery decisions visible.
 
 - Short sentences. Say the specific thing; cut a sentence that reads the same without its
   specifics.

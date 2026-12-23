@@ -3,6 +3,8 @@
 Rules for the service code and its tests. They add to the root [AGENTS.md](../AGENTS.md);
 where they differ, this file wins for files under `uploader/`.
 
+[Commands](#commands) · [Delivery rules](#invariants-you-must-not-break) · [Code](#code-rules) · [Tests](#tests)
+
 ## Commands
 
 Run from this directory with Python 3.13:

@@ -1,9 +1,14 @@
 # The Synology Drive client
 
-**In short:** the project has its own small client for the Synology Drive API, because the
-library that was reviewed disables TLS verification for typical NAS addresses, pulls in
-`selenium`, and does not match this NAS. This page lists what was found and what has been
-verified on real hardware.
+**In short:** the uploader asks DSM which API versions it supports before signing in.
+
+| Verified on the original NAS | Value |
+|---|---|
+| DSM / Drive Server | 7.4.1 / 4.0.3 |
+| Files API | Version 11 |
+| Upload | `path` includes the filename and `type` is `file` |
+
+This records the Samba deployment. The embedded receiver still needs a hardware trial.
 
 ## Contents
 
@@ -12,6 +17,9 @@ verified on real hardware.
 - [Compatibility](#compatibility)
 
 ## Why a hand-written client
+
+<details>
+<summary>Compare the original dependency review with the built-in client</summary>
 
 Before writing code, the library
 [`zbjdonald/synology-drive-api`](https://github.com/zbjdonald/synology-drive-api) was
@@ -25,10 +33,11 @@ reviewed as a dependency. It was rejected:
 | API versions | A hardcoded `version=2`. An open issue reports `error_code 103` ("method does not exist") at login, which fits version drift. | Versions are discovered from the NAS |
 | Upload call | Right shape (`POST entry.cgi`, `method=upload`, multipart file) but parameters (`dest_folder_path`) from an older API version | Parameters verified on a real NAS; see [Compatibility](#compatibility) |
 
+</details>
+
 ## What the client does
 
-[`synology.py`](../uploader/scanner_drive_bridge/synology.py) is a small client of about
-250 lines. Its only dependency is `requests`.
+[`synology.py`](../uploader/scanner_drive_bridge/synology.py) uses `requests`.
 
 - **Verified HTTPS is required.** Use the [TLS settings](security.md#tls-to-the-nas)
   to trust an internal CA.
@@ -43,10 +52,8 @@ again and repeats the read once. Writes stay under the uploader's
 [recovery policy](architecture.md#what-happens-after-a-crash). On shutdown
 the worker attempts to sign out and closes the HTTP session.
 
-This paid off in practice. On a real DSM 7.4.1 with Synology Drive Server 4.0.3,
-`SYNO.API.Info` reported `SYNO.SynologyDrive.Files` at version **11**, far from the
-library's fixed `version=2`. That version's `upload` method needs a different set of
-parameters.
+For another NAS, compare its `discovered Synology API versions` log entry
+with the results above.
 
 ## Compatibility
 
@@ -59,21 +66,19 @@ written over SMB1, detected, stabilized, uploaded through `SYNO.SynologyDrive.Fi
 appeared in the Team Folder with no manual `synotifyd-rescan`. Filename conflicts and
 crash-and-restart behavior were also correct under real conditions.
 
-That testing found several things worth knowing if you adapt the project to a different
-DSM version or scanner:
+### Checks for a different NAS
 
-- **The upload parameters.** On this DSM and Drive Server combination, `upload` needs
-  `path` (the full destination file path: folder plus filename) and `type: "file"`. It
-  does not accept `dest_folder_path`. On a different version, check the
-  `discovered Synology API versions` log line at startup and expect the parameters to
-  differ again. Read the full raw response body before assuming a fix.
-- **File ownership in the image.** A multi-stage Dockerfile `COPY --from` ownership bug
-  shows up only with a real Docker named volume or bind mount, not with a bare
-  `docker run`. Test ownership with the same kind of volume the compose file uses.
-- **Settle time must be real time.** `STABILITY_INTERVAL_SECONDS` has to be elapsed time,
-  independent of `SCAN_INTERVAL_SECONDS` (fixed in `scanner.py`). With a slow or flaky
-  SMB1 transfer, a short margin does more than risk an incomplete upload: taking a file
-  the scanner still has open can crash the scanner's own SMB session.
+- **API parameters.** Confirm the advertised version and expected upload fields.
+  Version 11 rejected `dest_folder_path`. Inspect responses privately.
+- **File ownership.** Test the mounted inbox and state volume with UID 1048.
+  A bare container can hide ownership errors in a multi-stage build.
+- **Slow transfers.** Leave enough [settle time](configuration.md#detecting-new-files)
+  for pauses between writes. Removing a file too early can interrupt the scanner.
+
 - **Scanners that number their own files.** Some scanners choose the next filename by
   listing the share. If yours does, see `DELETE_AFTER_UPLOAD` and `LOCAL_RETENTION_HOURS`
   in [configuration.md](configuration.md#the-local-inbox).
+
+---
+
+[All guides](README.md) · [Back to top](#the-synology-drive-client)

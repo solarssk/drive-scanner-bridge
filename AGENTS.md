@@ -1,8 +1,16 @@
 # AGENTS.md
 
-This file is for AI coding agents, and for anyone who wants a checklist. If you are looking
-for an overview of what this project is, read [README.md](README.md) first. This file
-assumes you know that and goes straight to instructions.
+[Project overview](README.md) · [Operator guides](docs/README.md) · [Contribution guide](CONTRIBUTING.md)
+
+## Contents
+
+| Task | Read first |
+|---|---|
+| Start work | [Repository standard](#repository-standard) and [nested instructions](#nested-instructions) |
+| Change code | [Code rules](#code) and [checks](#commands) |
+| Write a guide | [Documentation](#documentation) |
+| Prepare a PR | [Pull requests and releases](#issues-pull-requests-and-releases) and [restrictions](#what-you-must-not-do) |
+| Locate files | [Repository map](#map-of-the-repository) |
 
 ## What this repository is
 

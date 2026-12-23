@@ -1,28 +1,25 @@
-# Security Policy
-
-This is a personal-infrastructure project, maintained best-effort. There is
-no SLA on response time.
+# Security policy
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub Security Advisories:
+**[Report privately through GitHub Security Advisories](https://github.com/solarssk/drive-scanner-bridge/security/advisories/new)**
 
-https://github.com/solarssk/drive-scanner-bridge/security/advisories/new
+Use this channel for suspected weaknesses in credentials, DSM login or
+legacy SMB authentication, including NTLM, LAN Manager and signing settings.
+Keep these reports out of public issues and pull requests.
 
-**Do not open a public GitHub issue** for anything touching credential
-handling, DSM authentication, or the SMB1/Samba legacy-auth settings
-(`smb1-printer`'s `ntlm auth` / `lanman auth` / signing-disabled
-configuration). This service authenticates to a real NAS with a real
-password. A public issue is not the place to discuss an auth weakness,
-even a suspected one.
-
-For anything else (a bug with no security implication, a documentation
-error, a feature request), a regular GitHub issue is fine.
+Include the version, affected component and observed behavior. Remove passwords,
+session IDs, personal documents and identifying details from any example.
+This personal project has no guaranteed response time.
 
 ## Scope
 
-Covers this repository: the `drive-uploader` container, its Synology Drive
-API client, and the `docker-compose.yml` / Samba (`smb1-printer`)
-configuration shipped here. It does not cover DSM, Synology Drive Server,
-or Samba themselves: report those to Synology or the Samba project
-directly.
+| Affected component | Where to report |
+|---|---|
+| Uploader, Drive API client or the Compose and Samba configuration shipped here | [Private advisory](https://github.com/solarssk/drive-scanner-bridge/security/advisories/new) |
+| DSM or Synology Drive Server itself | Synology |
+| Samba itself | Samba project |
+| Ordinary bug, feature request or documentation typo | [Public issue](https://github.com/solarssk/drive-scanner-bridge/issues/new/choose) |
+
+For configuration help, see [secrets and credentials](docs/security.md#secrets-and-credentials)
+or [connection troubleshooting](docs/troubleshooting.md#symptoms).

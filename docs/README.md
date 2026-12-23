@@ -1,39 +1,36 @@
-# Documentation
+# Drive Scanner Bridge guides
 
-**In short:** the [project README](../README.md) is the front page. The pages here go deep
-on one topic each. Start with the row that matches what you want to do.
+**In short:** choose the task you want to finish. For a new installation, start with the network check.
 
-## I want to…
+[Project home](../README.md) · [Release history](../CHANGELOG.md) · [Report a security issue](../SECURITY.md)
 
-| I want to… | Read |
+## Install and test
+
+1. [Check the prerequisites](deployment.md#before-you-start) and reserve a receiver address.
+2. Pick [Docker Compose](deployment.md#install-with-docker-compose) or [Portainer](deployment.md#install-with-portainer).
+3. [Check the Drive account](deployment.md#check-that-it-works) and [send a test page](deployment.md#send-your-first-scan).
+
+## Run the bridge
+
+| What do you see? | Next step |
 |---|---|
-| Understand why this exists and how a scan travels | [architecture.md](architecture.md) |
-| Install it on my NAS (Compose or Portainer) | [deployment.md](deployment.md) |
-| Change a setting | [configuration.md](configuration.md) |
-| Fix something that does not work | [troubleshooting.md](troubleshooting.md) |
-| Check what protects my credentials | [security.md](security.md) |
-| Know why there is no Synology library | [synology-client.md](synology-client.md) |
-| Work on the code | [development.md](development.md) |
-| Publish a release | [releasing.md](releasing.md) |
-| Know the repository conventions | [maintenance.md](maintenance.md) |
-| See what is planned | [roadmap/](roadmap/README.md) |
+| The scanner reports success but Drive is empty | [Trace the scan](troubleshooting.md#a-scan-did-not-arrive-in-synology-drive) |
+| The container reports `unhealthy` | [Read the health message](troubleshooting.md#the-health-check-reports-unhealthy) |
+| The scanner keeps using the same name | [Keep recent scans](configuration.md#the-local-inbox) |
+| A long scan arrives incomplete | [Adjust the stability checks](configuration.md#detecting-new-files) |
+| The NAS has a private certificate | [Configure trust](security.md#tls-to-the-nas) |
+| An upload has an uncertain result | [Check delivery before retrying](architecture.md#resolve-an-unverified-upload) |
 
-## Reading order for a new operator
+## Maintain the installation
 
-```mermaid
-flowchart LR
-    A["README<br/>what it is"] --> B["architecture<br/>how it works"]
-    B --> C["deployment<br/>install"]
-    C --> D["configuration<br/>tune"]
-    D -.-> E["troubleshooting<br/>when stuck"]
-```
+[All settings](configuration.md) · [Protect credentials](security.md) · [Back up](deployment.md#backup) · [Upgrade](deployment.md#update-to-a-new-release) · [Roll back](deployment.md#roll-back)
 
-## Conventions for these pages
+## Understand or change the code
 
-- File names are lowercase kebab-case (`troubleshooting.md`). The exceptions are this
-  `README.md` and `AGENTS.md`/`CLAUDE.md`, which are conventional names.
-- Every page opens with an **In short** line, so you can decide in ten seconds whether it
-  is the right page.
-- Long pages have a **Contents** list. Warnings and tips use GitHub callouts
-  (`> [!NOTE]`, `> [!WARNING]`). Flows use Mermaid diagrams.
-- Writing rules for contributors and agents are in [AGENTS.md](AGENTS.md).
+| Task | Guide |
+|---|---|
+| Follow a document through the service | [Architecture](architecture.md) and [Drive API compatibility](synology-client.md#compatibility) |
+| Make a change | [Contributing](../CONTRIBUTING.md), [development](development.md) and [documentation rules](AGENTS.md) |
+| Investigate CI | [Workflow jobs](../.github/workflows/README.md) and [helper scripts](../scripts/README.md) |
+| Maintain the repository | [Maintenance](maintenance.md) and [release procedure](releasing.md) |
+| Track the embedded receiver | [Roadmap](roadmap/README.md) |
