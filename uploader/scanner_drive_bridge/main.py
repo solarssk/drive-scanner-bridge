@@ -4,11 +4,16 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+from collections.abc import Callable
+from contextlib import ExitStack
 from typing import Optional
 
-from .config import Config, ConfigError
+from .config import Config, ConfigError, ScannerNetwork
 from .health import failure_reason
 from .scanner import StabilityTracker
+from .smb1_server import SMB1Server
+from .smb1_server.handler import ScannerHandler
+from .smb1_server.negotiate import Negotiation
 from .state import StateStore
 from .synology import SynologyDriveClient
 from .worker import Worker
@@ -23,7 +28,9 @@ def _configure_logging(level: str) -> None:
     )
 
 
-def _build_worker(config: Config) -> Worker:
+def _build_worker(config: Config, resources: ExitStack) -> Worker:
+    state = StateStore(config.state_db_path)
+    resources.callback(state.close)
     client = SynologyDriveClient(
         host=config.synology_host,
         username=config.synology_username,
@@ -33,7 +40,6 @@ def _build_worker(config: Config) -> Worker:
         otp_code=config.synology_otp_code,
         timeout=config.http_timeout_seconds,
     )
-    state = StateStore(config.state_db_path)
     stability = StabilityTracker(config.stability_checks, config.stability_interval_seconds)
     return Worker(config, client, state, stability)
 
@@ -52,7 +58,11 @@ def run_healthcheck(config: Optional[Config] = None) -> int:
     return 0
 
 
-def main(argv: Optional[list] = None) -> int:
+def main(
+    argv: Optional[list] = None,
+    *,
+    admit: Callable[[Negotiation, bytes], int | None] | None = None,
+) -> int:
     argv = sys.argv[1:] if argv is None else argv
 
     if argv and argv[0] == "healthcheck":
@@ -60,21 +70,25 @@ def main(argv: Optional[list] = None) -> int:
 
     try:
         config = Config.from_env()
+        receiver = None
+        if admit is not None:
+            network = ScannerNetwork.from_env()
+            receiver = SMB1Server(network, ScannerHandler(config.incoming_dir, "printshare", admit))
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 1
 
     _configure_logging(config.log_level)
-    worker = _build_worker(config)
+    with ExitStack() as resources:
+        worker = _build_worker(config, resources)
 
-    def _handle_signal(signum, _frame):
-        logger.info("received signal %s, shutting down gracefully", signum)
-        worker.request_stop()
+        def _handle_signal(signum, _frame):
+            worker.request_stop()
 
-    signal.signal(signal.SIGTERM, _handle_signal)
-    signal.signal(signal.SIGINT, _handle_signal)
-
-    worker.run_forever()
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous = signal.signal(signum, _handle_signal)
+            resources.callback(signal.signal, signum, previous)
+        worker.run_forever(receiver)
     return 0
 
 

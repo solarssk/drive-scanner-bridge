@@ -4,19 +4,18 @@ import json
 import os
 import socket
 import sys
-import time
 from contextlib import closing
 from email import policy
 from email.parser import BytesParser
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 
-from scanner_drive_bridge.config import Config, ScannerNetwork
-from scanner_drive_bridge.main import _build_worker, run_healthcheck
-from scanner_drive_bridge.smb1_server import SMB1Server
-from scanner_drive_bridge.smb1_server.handler import ScannerHandler
+from scanner_drive_bridge.config import Config
+from scanner_drive_bridge.main import main, run_healthcheck
+from scanner_drive_bridge.state import StateStore
 
 expected = {f"scan-{port}.pdf": str(port).encode() + bytes(range(256)) * 769 for port in (445, 139)}
 received = {}
@@ -31,8 +30,11 @@ def upload(request):
     assert parts["path"].get_payload(decode=True) == f"/disposable/{name}".encode()
     data = parts["file"].get_payload(decode=True)
     assert data == expected[name]
+    assert (Path("/incoming") / name).read_bytes() == data
     received[name] = data
     print(name, len(data), "bytes verified in Drive request")
+    if received == expected:
+        print("Both scans received", flush=True)
     return {"name": name, "file_id": f"id-{name}"}
 
 
@@ -48,35 +50,15 @@ def respond(request, **kwargs):
 
 def check():
     assert (os.geteuid(), os.getegid()) == (1048, 100)
-    address = socket.gethostbyname(socket.gethostname())
-    network = ScannerNetwork(address, sys.argv[1])
     config = Config.from_env()
     # Synthetic admission is confined to this unshipped harness.
-    handler = ScannerHandler(config.incoming_dir, "scans", lambda offer, packet: 29)
-    server = SMB1Server(network, handler)
-    server.start()
-    try:
-        print("Receiver ready", flush=True)
-        deadline = time.monotonic() + 75
-        while not all((config.incoming_dir / name).exists() for name in expected):
-            if time.monotonic() > deadline:
-                raise TimeoutError("missing completed scan")
-            time.sleep(0.1)
-    finally:
-        server.stop()
-    for name, data in expected.items():
-        assert (config.incoming_dir / name).read_bytes() == data
-
-    worker = _build_worker(config)
-    with closing(worker._client), closing(worker._state):
-        worker.startup()
-        worker._loop_once()
-        worker._loop_once()
-        worker._write_heartbeat()
-        assert received == expected
-        assert worker._state.counts()["uploaded"] == 2
-        assert not list(config.incoming_dir.iterdir())
-        assert run_healthcheck(config) == 0
+    result = main([], admit=lambda offer, packet: 29)
+    assert result == 0
+    assert received == expected
+    with closing(StateStore(config.state_db_path)) as state:
+        assert state.counts()["uploaded"] == 2
+    assert not list(config.incoming_dir.iterdir())
+    assert run_healthcheck(config) == 0
     print("Packaged receiver passed")
 
 
@@ -86,7 +68,10 @@ if __name__ == "__main__":
         "SYNOLOGY_USERNAME": "test-account",
         "SYNOLOGY_PASSWORD": "test-credential",
         "SYNOLOGY_DESTINATION": "/disposable",
-        "STABILITY_INTERVAL_SECONDS": "0",
+        "SMB1_STATIC_IP": socket.gethostbyname(socket.gethostname()),
+        "SMB1_SCANNER_IP": sys.argv[1],
+        "SCAN_INTERVAL_SECONDS": "0.2",
+        "STABILITY_INTERVAL_SECONDS": "0.1",
     }
     with patch.dict(os.environ, settings, clear=True), patch.object(requests.Session, "send", side_effect=respond):
         check()

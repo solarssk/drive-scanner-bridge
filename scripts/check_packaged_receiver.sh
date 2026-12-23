@@ -21,18 +21,23 @@ container=$(docker run -d --network "$network" --read-only --cap-drop=ALL --cap-
   --mount "type=bind,src=$PWD/scripts/check_packaged_receiver.py,dst=/check.py,readonly" \
   scanner-drive-bridge-uploader:ci /check.py "$gateway")
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
-for _ in {1..30}; do
-  if docker logs "$container" 2>&1 | grep -q '^Receiver ready$'; then break; fi
-  [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]]
-  sleep 1
-done
-docker logs "$container" 2>&1 | grep -q '^Receiver ready$'
+wait_for_log() {
+  for _ in {1..30}; do
+    if docker logs "$container" 2>&1 | grep -qF "$1"; then return 0; fi
+    [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]] || return 1
+    sleep 1
+  done
+  return 1
+}
+wait_for_log 'Scanner receiver listening'
 cd "$work"
 for port in 445 139; do
   python3 -c 'import sys; sys.stdout.buffer.write(sys.argv[1].encode() + bytes(range(256)) * 769)' "$port" > scan.bin
-  timeout 30 smbclient //server/scans -I "$address" -p "$port" \
+  timeout 30 smbclient //server/printshare -I "$address" -p "$port" \
     --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
 done
+wait_for_log 'Both scans received'
+docker kill --signal TERM "$container" >/dev/null
 status=$(timeout 60 docker wait "$container")
 [[ "$status" == 0 ]]
 docker logs "$container" 2>&1 | grep -q '^Packaged receiver passed$'
