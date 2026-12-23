@@ -957,3 +957,33 @@ def test_cleanup_recovery_unavailable_inbox(make_config, caplog):
     worker.startup()
     assert "inbox unavailable during cleanup recovery" in caplog.text
     state.close()
+
+
+def test_worker_closes_client_and_limits_diagnostics(make_config, caplog):
+    class FailingClient(FakeSynologyClient):
+        closed = False
+
+        def login(self):
+            raise SynologyAPIError("private-marker")
+
+        def list_team_folders(self):
+            raise SynologyAPIError("private-marker")
+
+        def close(self):
+            self.closed = True
+
+    config = make_config()
+    client = FailingClient(always_fail=UploadRejected("private-marker"))
+    worker, state, _ = _build_worker(config, client)
+    path = config.incoming_dir / "sample.pdf"
+    path.write_bytes(b"sample")
+    worker._sleep = lambda seconds: worker.request_stop()
+    worker.run_forever()
+    assert client.closed
+    assert "private-marker" not in config.heartbeat_path.read_text()
+    worker._handle_new_stable_file(path)
+    worker._write_heartbeat()
+    assert "private-marker" not in state.get(_sha(b"sample")).last_error
+    assert "private-marker" not in config.heartbeat_path.read_text()
+    assert "private-marker" not in caplog.text
+    state.close()

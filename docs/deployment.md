@@ -155,14 +155,17 @@ Run the connectivity check before you trust the stack with real scans:
 docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connection
 ```
 
-It logs in, lists the Team Folders and confirms that `printer` can be listed. It does not
-upload anything.
+The default check signs in, lists Team Folders and reads the configured
+destination. It reports success without printing folder contents.
 
-To also test an upload, opt in explicitly. This uploads one small, uniquely named file and
-deletes it again:
+Use a disposable destination for the optional write check. Replace the example
+path with a test folder you control. The check uploads one uniquely named file
+and verifies its name and ID before deletion. If it exits with an error, inspect
+the folder for a leftover test file.
 
 ```bash
-docker compose exec -e SCANNER_BRIDGE_TEST_UPLOAD=true drive-uploader \
+docker compose exec -e SYNOLOGY_DESTINATION=/team-folders/bridge-test \
+  -e SCANNER_BRIDGE_TEST_UPLOAD=true drive-uploader \
   python3 -m scanner_drive_bridge.test_connection
 ```
 

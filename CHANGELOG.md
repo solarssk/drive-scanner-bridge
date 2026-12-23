@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Renew expired Drive sessions once for reads and close sessions on shutdown.
+  The [connection check](docs/deployment.md) now reports an error if it cannot
+  confirm the test file identity before cleanup.
+
 - Require a direct [verified HTTPS connection](docs/security.md#tls-to-the-nas)
   to DSM. Check the NAS certificate and any custom CA bundle before upgrading.
 

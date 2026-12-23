@@ -169,6 +169,8 @@ jobs:
           push: false
           load: true
           tags: scanner-drive-bridge-uploader:ci
+      - name: Exercise packaged connection check offline
+        run: docker run --rm --network none -i --entrypoint python3 scanner-drive-bridge-uploader:ci - < scripts/check_packaged_connection.py
       - name: Scan image for Critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
