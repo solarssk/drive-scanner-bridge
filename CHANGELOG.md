@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Check the receiver and scanner IPv4 addresses before migrating to the embedded
+  SMB1 receiver. See [configuration](docs/configuration.md#scanner-address-check).
+
 ## [0.1.7] - 2026-10-09
 
 The last release of the 0.1.x line, which kept the two-container setup. It only fixes the OpenSSF

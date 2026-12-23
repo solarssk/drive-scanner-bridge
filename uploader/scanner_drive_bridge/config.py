@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Optional
 
@@ -20,6 +21,42 @@ _DEFAULT_RETRY_BACKOFF = [5, 15, 30, 60, 300]
 
 class ConfigError(RuntimeError):
     """Raised when required configuration is missing or invalid."""
+
+
+def _validate_scanner_address(name: str, raw: str) -> None:
+    if not raw:
+        raise ConfigError(f"{name} is required for the SMB1 receiver")
+    try:
+        address = IPv4Address(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a single IPv4 address without a port or subnet") from None
+    if (
+        address.packed[0] == 0 or address.is_loopback or address.is_link_local
+        or address.is_multicast or address.is_reserved
+    ):
+        raise ConfigError(f"{name} must be a unicast LAN address")
+
+
+@dataclass(frozen=True)
+class ScannerNetwork:
+    """Address restrictions for the embedded receiver, independent of Drive credentials."""
+
+    receiver: str
+    scanner: str
+
+    def __post_init__(self) -> None:
+        _validate_scanner_address("SMB1_STATIC_IP", self.receiver)
+        _validate_scanner_address("SMB1_SCANNER_IP", self.scanner)
+        if self.scanner == self.receiver:
+            raise ConfigError("SMB1_SCANNER_IP must differ from SMB1_STATIC_IP")
+
+    @classmethod
+    def from_env(cls) -> ScannerNetwork:
+        return cls(os.environ.get("SMB1_STATIC_IP", ""), os.environ.get("SMB1_SCANNER_IP", ""))
+
+    def permits(self, local: str, peer: str) -> bool:
+        """Match both numeric socket endpoints before reading any client data."""
+        return local == self.receiver and peer == self.scanner
 
 
 def _read_secret(name: str) -> Optional[str]:

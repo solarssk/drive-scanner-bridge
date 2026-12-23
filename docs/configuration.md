@@ -12,6 +12,7 @@ them once, at start, so restart it after a change.
 - [Retries](#retries)
 - [The local inbox](#the-local-inbox)
 - [Health check and logging](#health-check-and-logging)
+- [Scanner address check](#scanner-address-check)
 - [Compose-only settings](#compose-only-settings)
 - [Paths inside the container](#paths-inside-the-container)
 
@@ -102,13 +103,36 @@ By default `/incoming` is a staging area that is emptied after each confirmed up
 A short Synology outage does not make the container unhealthy. Run the check by hand with
 `docker compose exec drive-uploader python3 -m scanner_drive_bridge.main healthcheck`.
 
+## Scanner address check
+
+The development version includes an offline check for the embedded SMB1 receiver.
+The 0.1.7 image and its separate Samba service do not enforce these rules.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
+| `SMB1_SCANNER_IP` | Empty | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
+
+Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers
+are rejected. Keep the receiver on the scanner network and restrict access at the
+firewall. An address match alone cannot authenticate a scanner.
+
+Run this example from `uploader/` with Python 3.13, replacing both addresses.
+
+```sh
+SMB1_STATIC_IP=192.0.2.20 SMB1_SCANNER_IP=192.0.2.21 python3 -m scanner_drive_bridge.smb1_server.preflight
+```
+
+Exit code 0 means the address settings passed validation. Exit code 1 names the
+setting to fix. The check opens no ports and does not verify interface assignment,
+routing, firewall rules or credentials.
+
 ## Compose-only settings
 
 These are used by `docker-compose.yml` itself and never reach the service.
 
 | Setting | Required | Meaning |
 |---|---|---|
-| `SMB1_STATIC_IP` | yes | A free fixed IP on your `smb1_network` subnet. The scanner is configured to connect to this exact address. |
 | `SMB_PRT01_PASSWORD` | yes | Samba password of the `prt01` account used by the scanner. The `dperson/samba` image accepts it only as a command-line argument, so it goes through `.env`. |
 | `PROJECT_DIR` | no | Absolute path of this repository on the NAS. Needed only when the compose file is managed separately, as in Portainer, so the `secrets` bind mount can be found. Defaults to `.`. |
 
