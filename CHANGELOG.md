@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Check the receiver and scanner IPv4 addresses before migrating to the embedded
   SMB1 receiver. See [configuration](docs/configuration.md#scanner-address-check).
 
+### Fixed
+
+- Preserve the original Drive destination and dated filename across retries.
+  Keep scans with uncertain delivery for [verification](docs/architecture.md#resolve-an-unverified-upload)
+  instead of retrying blindly or accepting a name and size match.
+
 ## [0.1.7] - 2026-10-09
 
 The last release of the 0.1.x line, which kept the two-container setup. It only fixes the OpenSSF

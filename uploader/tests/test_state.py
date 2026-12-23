@@ -32,6 +32,7 @@ def test_upsert_pending_creates_row(store):
 
 def test_upsert_pending_is_idempotent(store):
     store.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
+    store.mark_uploading("hash1", 1000.0, "/dest", "scan.pdf", "account")
     store.schedule_retry("hash1", 5, "boom", now=1001.0)
 
     # rediscovering the same file (e.g. after a restart) must not reset attempts
@@ -43,7 +44,7 @@ def test_upsert_pending_is_idempotent(store):
 
 def test_mark_uploaded_transitions_state(store):
     store.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
-    store.mark_uploading("hash1", now=1001.0)
+    store.mark_uploading("hash1", 1001.0, "/dest", "scan.pdf", "account")
 
     store.mark_uploaded("hash1", "SCN_0001.pdf", "file-id-123", now=1002.0)
 
@@ -53,9 +54,10 @@ def test_mark_uploaded_transitions_state(store):
     assert record.uploaded_file_id == "file-id-123"
 
 
-def test_schedule_retry_increments_attempts_and_sets_next_retry_at(store):
+def test_schedule_retry_preserves_attempts_and_sets_next_retry_at(store):
     store.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
 
+    store.mark_uploading("hash1", 1000.0, "/dest", "scan.pdf", "account")
     store.schedule_retry("hash1", 15, "network error", now=1000.0)
 
     record = store.get("hash1")
@@ -67,6 +69,7 @@ def test_schedule_retry_increments_attempts_and_sets_next_retry_at(store):
 
 def test_due_pending_respects_next_retry_at(store):
     store.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
+    store.mark_uploading("hash1", 1000.0, "/dest", "scan.pdf", "account")
     store.schedule_retry("hash1", 15, "err", now=1000.0)
 
     assert store.due_pending(now=1010.0) == []
@@ -92,7 +95,7 @@ def test_uploaded_before_ignores_non_uploaded_rows(store):
 
 def test_in_flight_uploading_returns_uploading_rows(store):
     store.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
-    store.mark_uploading("hash1", now=1001.0)
+    store.mark_uploading("hash1", 1001.0, "/dest", "scan.pdf", "account")
     store.upsert_pending("hash2", "SCN_0002.pdf", 100, now=1000.0)
 
     in_flight = store.in_flight_uploading()
@@ -103,6 +106,7 @@ def test_in_flight_uploading_returns_uploading_rows(store):
 def test_counts_reports_failed_as_pending_with_attempts(store):
     store.upsert_pending("hash1", "a.pdf", 100, now=1000.0)
     store.upsert_pending("hash2", "b.pdf", 100, now=1000.0)
+    store.mark_uploading("hash2", 1000.0, "/dest", "scan.pdf", "account")
     store.schedule_retry("hash2", 5, "err", now=1000.0)
 
     counts = store.counts(now=1000.0)
@@ -121,7 +125,7 @@ def test_restart_recovery_reloads_rows_from_disk(tmp_path):
     db_path = tmp_path / "state.db"
     store1 = StateStore(db_path)
     store1.upsert_pending("hash1", "SCN_0001.pdf", 100, now=1000.0)
-    store1.mark_uploading("hash1", now=1001.0)
+    store1.mark_uploading("hash1", 1001.0, "/dest", "scan.pdf", "account")
     store1.close()
 
     store2 = StateStore(db_path)
@@ -132,3 +136,29 @@ def test_restart_recovery_reloads_rows_from_disk(tmp_path):
         assert store2.in_flight_uploading()[0].sha256 == "hash1"
     finally:
         store2.close()
+
+
+def test_stale_attempt_cannot_overwrite_committed_intent(store):
+    store.upsert_pending("hash", "scan.pdf", 4, 1)
+    store.mark_uploading("hash", 2, "/dest", "scan.pdf", "account")
+    with pytest.raises(RuntimeError):
+        store.mark_uploading("hash", 3, "/other", "other.pdf", "account")
+    assert store.get("hash").attempts == 1
+
+
+def test_upgrade_keeps_legacy_retries_out_of_send_queue(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as old:
+        old.execute("""CREATE TABLE files (
+            sha256 TEXT PRIMARY KEY, original_name TEXT, size INTEGER, state TEXT, attempts INTEGER,
+            next_retry_at REAL, last_error TEXT, uploaded_name TEXT, uploaded_file_id TEXT,
+            first_seen_at REAL, updated_at REAL)""")
+        old.execute("INSERT INTO files VALUES ('hash','scan.pdf',4,'pending',1,5,NULL,NULL,NULL,1,2)")
+    old.close()
+    upgraded = StateStore(path)
+    assert upgraded.due_pending(10) == []
+    assert upgraded.get("hash").state == "unresolved"
+    assert upgraded.get("hash").destination is None
+    upgraded.close()

@@ -1,10 +1,13 @@
 import hashlib
+import json
 import logging
 from datetime import datetime
 
+import pytest
+
 from scanner_drive_bridge.scanner import StabilityTracker
 from scanner_drive_bridge.state import StateStore
-from scanner_drive_bridge.synology import SynologyAPIError
+from scanner_drive_bridge.synology import SynologyAPIError, UploadRejected
 from scanner_drive_bridge.worker import Worker
 
 
@@ -22,6 +25,8 @@ class FakeClock:
 class FakeSynologyClient:
     def __init__(self, team_folders=None, remote_files=None, upload_outcomes=None, always_fail=None):
         self.upload_calls = []
+        self.destinations = []
+        self.listings = []
         self.team_folders = team_folders if team_folders is not None else [{"name": "printer"}]
         self.remote_files = remote_files if remote_files is not None else []
         self._upload_outcomes = list(upload_outcomes or [])
@@ -34,16 +39,21 @@ class FakeSynologyClient:
         return self.team_folders
 
     def list_folder(self, path):
+        self.listings.append(path)
+        if isinstance(self.remote_files, Exception):
+            raise self.remote_files
         return self.remote_files
 
     def upload_file(self, fileobj, filename, dest_folder_path, conflict_action="autorename"):
         self.upload_calls.append(filename)
+        self.destinations.append(dest_folder_path)
         if self._always_fail is not None:
             raise self._always_fail
         if self._upload_outcomes:
             outcome = self._upload_outcomes.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome
+            return outcome
         return {"name": filename, "file_id": f"id-{filename}"}
 
 
@@ -222,7 +232,7 @@ def test_local_retention_unset_keeps_file_forever(make_config):
 def test_source_file_not_removed_after_failed_upload(make_config):
     config = make_config()
     (config.incoming_dir / "SCN_0001.pdf").write_bytes(b"scan-content")
-    client = FakeSynologyClient(always_fail=SynologyAPIError("boom"))
+    client = FakeSynologyClient(always_fail=UploadRejected("authentication rejected"))
     worker, state, clock = _build_worker(config, client)
 
     worker.startup()
@@ -240,7 +250,7 @@ def test_source_file_not_removed_after_failed_upload(make_config):
 def test_retry_backoff_sequence_matches_config(make_config):
     config = make_config(retry_backoff_seconds=[5, 15, 30, 60, 300])
     (config.incoming_dir / "SCN_0001.pdf").write_bytes(b"scan-content")
-    client = FakeSynologyClient(always_fail=SynologyAPIError("boom"))
+    client = FakeSynologyClient(always_fail=UploadRejected("authentication rejected"))
     worker, state, clock = _build_worker(config, client)
     digest = _sha(b"scan-content")
 
@@ -262,7 +272,7 @@ def test_permanent_failure_logged_after_exhausting_backoff(make_config, caplog):
     caplog.set_level(logging.WARNING)
     config = make_config(retry_backoff_seconds=[1, 1])
     (config.incoming_dir / "SCN_0001.pdf").write_bytes(b"scan-content")
-    client = FakeSynologyClient(always_fail=SynologyAPIError("boom"))
+    client = FakeSynologyClient(always_fail=UploadRejected("authentication rejected"))
     worker, state, clock = _build_worker(config, client)
 
     worker.startup()
@@ -307,12 +317,13 @@ def test_crash_recovery_does_not_reupload_when_remote_already_succeeded(make_con
     (config.incoming_dir / "SCN_0001.pdf").write_bytes(content)
     digest = _sha(content)
 
-    state = StateStore(config.state_db_path)
+    prior, state, _ = _build_worker(config, FakeSynologyClient())
     state.upsert_pending(digest, "SCN_0001.pdf", len(content), now=900.0)
-    state.mark_uploading(digest, now=901.0)
+    state.mark_uploading(digest, 901.0, config.synology_destination, "SCN_0001.pdf", prior._account_key)
     state.close()
 
-    client = FakeSynologyClient(remote_files=[{"name": "SCN_0001.pdf", "size": len(content), "file_id": "remote-1"}])
+    item = {"name": "SCN_0001.pdf", "size": len(content), "file_id": "remote-1", "sha256": digest}
+    client = FakeSynologyClient(remote_files=[item])
     worker, state, clock = _build_worker(config, client)
 
     worker.startup()  # runs _reconcile_in_flight
@@ -323,15 +334,15 @@ def test_crash_recovery_does_not_reupload_when_remote_already_succeeded(make_con
     state.close()
 
 
-def test_crash_recovery_reuploads_when_remote_missing_file(make_config):
+def test_crash_recovery_keeps_bytes_when_listing_empty(make_config):
     config = make_config()
     content = b"scan-content"
     (config.incoming_dir / "SCN_0001.pdf").write_bytes(content)
     digest = _sha(content)
 
-    state = StateStore(config.state_db_path)
+    prior, state, _ = _build_worker(config, FakeSynologyClient())
     state.upsert_pending(digest, "SCN_0001.pdf", len(content), now=900.0)
-    state.mark_uploading(digest, now=901.0)
+    state.mark_uploading(digest, 901.0, config.synology_destination, "SCN_0001.pdf", prior._account_key)
     state.close()
 
     client = FakeSynologyClient(remote_files=[])
@@ -339,13 +350,11 @@ def test_crash_recovery_reuploads_when_remote_missing_file(make_config):
 
     worker.startup()
     record = state.get(digest)
-    assert record.state == "pending"
-    assert record.next_retry_at <= clock.now
-
+    assert record.state == "unresolved"
     worker._loop_once()
-
-    assert client.upload_calls == ["SCN_0001.pdf"]
-    assert state.get(digest).state == "uploaded"
+    worker._loop_once()
+    assert client.upload_calls == []
+    assert (config.incoming_dir / "SCN_0001.pdf").read_bytes() == content
     state.close()
 
 
@@ -683,4 +692,190 @@ def test_retention_cleanup_ignores_unrelated_files_when_forgetting_record(make_c
 
     assert not (config.incoming_dir / "SCN_0001.pdf").exists()
     assert state.get(_sha(b"scan-content")) is None
+    state.close()
+
+
+def test_attempt_committed_before_send_and_reused_after_midnight(make_config):
+    config = make_config(timestamp_upload_filename=True)
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"page")
+    digest = _sha(b"page")
+    clock = FakeClock(datetime(2026, 12, 21, 23, 59, 59).timestamp())
+    name = "2026-12-21_page.pdf"
+
+    class InspectClient(FakeSynologyClient):
+        def upload_file(self, fileobj, filename, dest_folder_path, conflict_action):
+            observer = StateStore(config.state_db_path)
+            row = observer.get(digest)
+            observer.close()
+            assert row.attempts == 1
+            assert row.state == "uploading"
+            assert row.destination == dest_folder_path
+            assert row.upload_name == filename
+            assert filename == name
+            assert fileobj.read() == b"page"
+            raise UploadRejected("session expired")
+
+    worker, state, _ = _build_worker(config, InspectClient(), clock)
+    worker._handle_new_stable_file(path)
+    state.close()
+    clock.advance(10)
+    client = FakeSynologyClient()
+    changed = make_config(synology_destination="/another")
+    worker, state, _ = _build_worker(changed, client, clock)
+    worker.startup()
+    worker._loop_once()
+    assert client.upload_calls == [name]
+    assert client.destinations == [config.synology_destination]
+    assert state.get(digest).attempts == 2
+    assert state.get(digest).retry_failures == 0
+    state.close()
+
+
+@pytest.mark.parametrize("outcome", [
+    SynologyAPIError("lost reply"), TimeoutError(), SynologyAPIError("conflict", code=409),
+    {}, {"name": "page.pdf"}, {"name": "other.pdf", "file_id": "other"},
+    {"name": "page.pdf", "file_id": "id", "sha256": "wrong"},
+])
+def test_unknown_delivery_only_rechecks_until_verified(make_config, outcome):
+    config = make_config()
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"page")
+    digest = _sha(b"page")
+    client = FakeSynologyClient(remote_files=SynologyAPIError("offline"), upload_outcomes=[outcome])
+    worker, state, clock = _build_worker(config, client)
+    worker._handle_new_stable_file(path)
+    worker._write_heartbeat()
+    assert json.loads(config.heartbeat_path.read_text())["unresolved_count"] == 1
+    assert state.get(digest).state == "unresolved"
+    state.close()
+
+    item = {"name": path.name, "size": 4, "file_id": "1"}
+    client.remote_files = [None, item, dict(item, sha256="wrong"), dict(item, name="page (1).pdf", sha256=digest)]
+    worker, state, _ = _build_worker(make_config(synology_destination="/other"), client, clock)
+    worker.startup()
+    assert len(client.listings) == 1
+    clock.advance(300)
+    worker._loop_once()
+    assert state.get(digest).state == "unresolved"
+    assert path.read_bytes() == b"page"
+    client.remote_files = [dict(item, sha256=digest)]
+    clock.advance(300)
+    worker._loop_once()
+    assert state.get(digest).state == "uploaded"
+    assert client.listings == [config.synology_destination] * 3
+    assert client.upload_calls == [path.name]
+    state.close()
+
+
+def test_retry_does_not_cross_accounts(make_config):
+    config = make_config()
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"page")
+    client = FakeSynologyClient(always_fail=UploadRejected("session expired"))
+    worker, state, clock = _build_worker(config, client)
+    worker._handle_new_stable_file(path)
+    state.close()
+    clock.advance(10)
+    worker, state, _ = _build_worker(make_config(synology_username="another"), client, clock)
+    worker._loop_once()
+    clock.advance(300)
+    worker._loop_once()
+    assert state.get(_sha(b"page")).state == "unresolved"
+    assert client.upload_calls == [path.name]
+    assert client.listings == []
+    state.close()
+
+
+def test_reused_path_during_upload_keeps_replacement(make_config):
+    config = make_config()
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"first")
+
+    class ReusingClient(FakeSynologyClient):
+        def upload_file(self, fileobj, filename, dest_folder_path, conflict_action):
+            assert fileobj.read() == b"first"
+            path.write_bytes(b"other")
+            return {"name": filename, "file_id": "first-id"}
+
+    worker, state, _ = _build_worker(config, ReusingClient())
+    worker._handle_new_stable_file(path)
+    assert state.get(_sha(b"first")).state == "uploaded"
+    assert path.read_bytes() == b"other"
+    state.close()
+
+
+def test_local_open_failure_retries_without_checking_drive(make_config, monkeypatch):
+    config = make_config()
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"page")
+    digest = _sha(b"page")
+    client = FakeSynologyClient()
+    worker, state, clock = _build_worker(config, client)
+    original_open = type(path).open
+    reads = 0
+
+    def temporary_failure(target, *args, **kwargs):
+        nonlocal reads
+        if target == path:
+            reads += 1
+            if reads in (2, 3):  # upload open, then the first retry's hash read
+                raise PermissionError("temporarily locked")
+        return original_open(target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "open", temporary_failure)
+        worker._handle_new_stable_file(path)
+        row = state.get(digest)
+        assert row.state == "pending"
+        assert row.next_retry_at == clock.now + 5
+        clock.advance(5)
+        worker._attempt_upload_for_record(row)
+        retry = state.get(digest)
+        assert retry.state == "pending"
+        assert retry.next_retry_at > clock.now
+        assert retry.upload_name == row.upload_name
+
+    assert path.read_bytes() == b"page"
+    assert client.listings == []
+    assert client.upload_calls == []
+    clock.advance(retry.next_retry_at - clock.now)
+    worker._loop_once()
+    worker._loop_once()
+    assert client.upload_calls == [path.name]
+    assert client.listings == []
+    assert state.get(digest).state == "uploaded"
+    assert not path.exists()
+    state.close()
+
+
+def test_unreadable_retry_advances_backoff_across_restart(make_config, caplog):
+    config = make_config()
+    path = config.incoming_dir / "locked.pdf"
+    path.write_bytes(b"locked")
+    digest = _sha(b"locked")
+    client = FakeSynologyClient(upload_outcomes=[UploadRejected("session expired")])
+    worker, state, clock = _build_worker(config, client)
+    worker._handle_new_stable_file(path)
+    path.unlink()
+    for index, delay in enumerate([5, 15, 30, 60, 300, 300, 300]):
+        if index == 3:
+            state.close()
+            worker, state, _ = _build_worker(config, client, clock)
+            worker.startup()
+        record = state.get(digest)
+        assert record.next_retry_at == clock.now + delay
+        assert record.attempts == 1
+        clock.advance(delay)
+        worker._loop_once()
+
+    assert caplog.text.count("permanent upload failure") == 1
+    assert "upload still failing" in caplog.text
+    assert client.upload_calls == [path.name]
+    path.write_bytes(b"locked")
+    clock.advance(300)
+    worker._loop_once()
+    assert state.get(digest).state == "uploaded"
+    assert state.get(digest).attempts == 2
+    assert state.get(digest).retry_failures == 0
     state.close()

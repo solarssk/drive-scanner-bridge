@@ -3,9 +3,10 @@ import logging
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 import requests
 
-from scanner_drive_bridge.synology import SynologyAPIError, SynologyDriveClient, _extract_items
+from scanner_drive_bridge.synology import SynologyAPIError, SynologyDriveClient, UploadRejected, _extract_items
 
 
 class FakeResponse:
@@ -271,3 +272,25 @@ def test_drive_404_discovery_selects_advertised_versions():
     ]
     assert session.calls[-1]["data"]["path"] == destination + "/sample.pdf"
     assert session.calls[-1]["data"]["type"] == "file"
+
+
+@pytest.mark.parametrize("payload", [
+    [], {"success": "false"}, {"success": True, "error": {"code": 409}},
+])
+def test_invalid_upload_envelope_is_ambiguous(payload):
+    fixture = Path(__file__).with_name("fixtures") / "drive-4.0.4-discovery.json"
+    discovered = FakeResponse(json.loads(fixture.read_text(encoding="utf-8")))
+    client, session = make_client([discovered, _login_response(), FakeResponse(payload)])
+    data = BytesIO(b"page")
+    with pytest.raises(SynologyAPIError) as failure:
+        client.upload_file(data, "page.pdf", "/dest")
+    assert not isinstance(failure.value, UploadRejected)
+    assert session.calls[-1]["params"]["version"] == 11
+
+
+def test_bad_login_prevents_upload():
+    client, session = make_client([_discovery_response(), FakeResponse({"success": True, "data": {}})])
+    data = BytesIO(b"page")
+    with pytest.raises(UploadRejected):
+        client.upload_file(data, "page.pdf", "/dest")
+    assert session.calls[-1]["params"]["method"] == "login"
