@@ -1,12 +1,15 @@
 """File and share lifetimes after the scanner has been admitted."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
+from typing import BinaryIO
 
 from .commands import CLOSE, WRITE_ANDX, Close, parse_file_request, write_reply
 from .errors import ProtocolError
 from .files import IncomingFileWriter
+from .framing import Transport, encode_message, read_frame
 from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
 from .wire import Block, Header, encode_blocks, parse_blocks
 
@@ -81,6 +84,13 @@ class Session:
         if self._tree is not None:
             self._tree.abort()
             self._tree = None
+
+    def serve(self, stream: BinaryIO, transport: Transport, sendall: Callable[[bytes], None]) -> None:
+        """Serve one admitted connection. The caller owns deadlines and socket cleanup."""
+        with self:
+            while not self._closed:
+                packet = read_frame(stream, transport)
+                sendall(encode_message(self.handle(packet)))
 
     def _allocate(self) -> int:
         if self._next_id >= 0xFFFF:
