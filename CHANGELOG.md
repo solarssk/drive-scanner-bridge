@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Report missing storage, failed writes and unverified deliveries in the
+  [health check](docs/troubleshooting.md#the-health-check-reports-unhealthy).
+
 - Check the receiver and scanner IPv4 addresses before migrating to the embedded
   SMB1 receiver. See [configuration](docs/configuration.md#scanner-address-check).
 

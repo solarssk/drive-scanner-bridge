@@ -109,12 +109,18 @@ keys of the raw response at `DEBUG` level. It never logs file contents or secret
 
 ## The health check reports unhealthy
 
-The check fails in exactly two cases:
+The check reports the first active problem. Run it again after each fix.
+An idle scanner is healthy if the worker keeps polling and storage accepts writes.
 
-| Trigger | Setting | Default | What it points to |
-|---|---|---|---|
-| The worker heartbeat is too old | `HEALTHCHECK_MAX_LOOP_AGE_SECONDS` | 120 s | A stuck process. A briefly unreachable NAS does not trigger it. |
-| The oldest pending file is too old | `HEALTHCHECK_MAX_BACKLOG_AGE_SECONDS` | 6 h | A real, long-lived backlog |
+| Message | What to check |
+|---|---|
+| Invalid configuration | Check the required settings and the NAS certificate bundle. Recreate the container after changing the environment. |
+| Volume missing | Stop scanning and restore the original inbox or state mount. Do not initialize a fresh ledger to clear this alert. |
+| Write failed | Check free space, quota, ownership and read-only mounts. A restart cannot repair permissions or a full disk. |
+| Heartbeat missing or invalid | Wait for the first poll. If the error persists, check the worker logs and heartbeat path. |
+| Worker heartbeat stale or clock incorrect | Check the system clock and stalled I/O. The default loop age limit is 120 seconds. |
+| Unverified Drive delivery | [Verify the delivery](architecture.md#resolve-an-unverified-upload). Restarting cannot prove that Drive accepted the scan. |
+| Upload backlog too old | Check Drive availability and permissions. The oldest queued scan exceeded the configured limit (6 hours by default). |
 
 **Fix.** Read `docker compose logs drive-uploader` and the `last_error` field of the
 heartbeat:
