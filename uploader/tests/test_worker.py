@@ -879,3 +879,81 @@ def test_unreadable_retry_advances_backoff_across_restart(make_config, caplog):
     assert state.get(digest).attempts == 2
     assert state.get(digest).retry_failures == 0
     state.close()
+
+
+@pytest.mark.parametrize("mode", ["upload", "duplicate", "retention", "retry"])
+def test_public_name_reused_just_before_unlink(make_config, monkeypatch, mode):
+    config = make_config(delete_after_upload=mode != "retention", local_retention_hours=1)
+    path = config.incoming_dir / "page.pdf"
+    path.write_bytes(b"first")
+    outcomes = [UploadRejected("session expired")] if mode == "retry" else []
+    client = FakeSynologyClient(upload_outcomes=outcomes)
+    worker, state, clock = _build_worker(config, client)
+    if mode != "upload":
+        worker._handle_new_stable_file(path)
+    if mode == "duplicate":
+        path.write_bytes(b"first")
+    unlink = type(path).unlink
+
+    def replace_before_unlink(target):
+        path.write_bytes(b"other")
+        unlink(target)
+
+    monkeypatch.setattr(type(path), "unlink", replace_before_unlink)
+    if mode in {"retry", "retention"}:
+        clock.advance(3601)
+        worker._loop_once()
+    else:
+        worker._handle_new_stable_file(path)
+    assert path.read_bytes() == b"other"
+    assert list(config.incoming_dir.iterdir()) == [path]
+    state.close()
+
+
+def test_startup_recovers_cleanup_without_overwriting_new_scan(make_config):
+    config = make_config()
+    inbox = config.incoming_dir
+    token = "a" * 32
+    folder = inbox / f".cleanup-{token}"
+    folder.mkdir()
+    (folder / "scan.pdf").write_bytes(b"old")
+    (inbox / "scan.pdf").write_bytes(b"new")
+    (folder / "other.pdf").write_bytes(b"other")
+    (folder / "linked.pdf").write_bytes(b"linked")
+    (inbox / "linked.pdf").hardlink_to(folder / "linked.pdf")
+    worker, state, _ = _build_worker(config, FakeSynologyClient())
+    worker.startup()
+    assert (inbox / "scan.pdf").read_bytes() == b"new"
+    assert (inbox / f"recovered-{token}.pdf").read_bytes() == b"old"
+    assert (inbox / "other.pdf").read_bytes() == b"other"
+    assert (inbox / "linked.pdf").read_bytes() == b"linked"
+    assert not folder.exists()
+    state.close()
+
+
+def test_cleanup_recovery_collision_keeps_all_copies(make_config, caplog):
+    config = make_config()
+    inbox = config.incoming_dir
+    token = "b" * 32
+    folder = inbox / f".cleanup-{token}"
+    folder.mkdir()
+    (folder / "scan.pdf").write_bytes(b"old")
+    (inbox / "scan.pdf").write_bytes(b"new")
+    fallback = inbox / f"recovered-{token}.pdf"
+    fallback.write_bytes(b"another")
+    worker, state, _ = _build_worker(config, FakeSynologyClient())
+    worker.startup()
+    assert "could not restore interrupted cleanup" in caplog.text
+    assert (folder / "scan.pdf").read_bytes() == b"old"
+    assert (inbox / "scan.pdf").read_bytes() == b"new"
+    assert fallback.read_bytes() == b"another"
+    state.close()
+
+
+def test_cleanup_recovery_unavailable_inbox(make_config, caplog):
+    config = make_config()
+    config.incoming_dir.rmdir()
+    worker, state, _ = _build_worker(config, FakeSynologyClient())
+    worker.startup()
+    assert "inbox unavailable during cleanup recovery" in caplog.text
+    state.close()

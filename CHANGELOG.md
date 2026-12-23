@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Protect newer scans that reuse a filename during local cleanup and
+  [recover interrupted cleanup](docs/architecture.md#removing-a-confirmed-local-copy) on startup.
+
 - Preserve the original Drive destination and dated filename across retries.
   Keep scans with uncertain delivery for [verification](docs/architecture.md#resolve-an-unverified-upload)
   instead of retrying blindly or accepting a name and size match.
