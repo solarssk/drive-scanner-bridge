@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Linux CI only. No published ports, production mounts or external routes.
+set -euo pipefail
+
+work=$(mktemp -d)
+network="scanner-ci-${work##*/}"
+container=""
+cleanup() {
+  if [[ -n "$container" ]]; then
+    docker logs "$container" || true
+    docker rm -fv "$container" >/dev/null || true
+  fi
+  docker network rm "$network" >/dev/null || true
+  rm -rf "$work"
+}
+docker network create --internal "$network" >/dev/null
+trap cleanup EXIT
+gateway=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$network")
+container=$(docker run -d --network "$network" --read-only --cap-drop=ALL --cap-add=NET_BIND_SERVICE \
+  --user 1048:100 --security-opt no-new-privileges --entrypoint python3 \
+  --mount "type=bind,src=$PWD/scripts/check_packaged_receiver.py,dst=/check.py,readonly" \
+  scanner-drive-bridge-uploader:ci /check.py "$gateway")
+address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$container")
+for _ in {1..30}; do
+  if docker logs "$container" 2>&1 | grep -q '^Receiver ready$'; then break; fi
+  [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]]
+  sleep 1
+done
+docker logs "$container" 2>&1 | grep -q '^Receiver ready$'
+cd "$work"
+for port in 445 139; do
+  python3 -c 'import sys; sys.stdout.buffer.write(sys.argv[1].encode() + bytes(range(256)) * 769)' "$port" > scan.bin
+  timeout 30 smbclient //server/scans -I "$address" -p "$port" \
+    --option='disable netbios=no' --option='client min protocol=NT1' -m NT1 -U '%' -N -c "put scan.bin scan-$port.pdf"
+done
+status=$(timeout 60 docker wait "$container")
+[[ "$status" == 0 ]]
+docker logs "$container" 2>&1 | grep -q '^Packaged receiver passed$'
