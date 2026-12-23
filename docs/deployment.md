@@ -178,6 +178,7 @@ docker compose exec -e SYNOLOGY_DESTINATION=/team-folders/bridge-test \
 
 1. Read the notes on the
    [Releases page](https://github.com/solarssk/drive-scanner-bridge/releases).
+   Before changing images, [back up the stopped stack](#backup).
 2. Change to the new exact version tag. Never use a moving tag, so it is always clear
    which image the container runs.
 
@@ -189,45 +190,62 @@ docker compose exec -e SYNOLOGY_DESTINATION=/team-folders/bridge-test \
 3. Watch `docker compose logs -f drive-uploader`. The start-up sequence shows
    authentication, the destination check and recovery of interrupted uploads.
 
-The volumes `uploader_state` and `scanner_incoming` survive the update. Pending files and
-their retry history are kept.
+Keep the same volume mappings for an in-place update. After upgrading from
+0.1.7, check the queue. An interrupted upload or a previous retry can become
+`unresolved` because its delivery cannot be verified. Keep those files for review.
 
 ## Roll back
 
-This returns you to a plain Samba setup that writes straight into `/volume1/printer`,
-without the bridge.
+Rehearse on isolated copies with synthetic scans, a test destination and a
+spare address. Keep the production inbox and scanner out of the rehearsal.
 
-> [!IMPORTANT]
-> You need your previous compose file. It is not stored in this repository.
+1. Pause scanning and wait for open writes to finish. Record the current image
+   versions, volume mappings and receiver IP assignment. Check that the previous
+   images, configuration and a verified pre-upgrade [backup](#backup) are available.
+2. Stop the receiver, then the worker. Save a **second**, separate backup of the
+   candidate, including its ledger and any new arrivals. Keep both backups intact.
+3. Restore the pre-upgrade set into fresh volumes. Never point an older uploader
+   at a migrated database. Keep both workers stopped while comparing the two
+   inboxes, ledgers and Drive downloads by SHA-256. A name can be reused.
+4. Hold new or uncertain files outside both inboxes. A retained file may already
+   be in Drive. A pending file in the old snapshot may have reached Drive since
+   the snapshot. Set those copies aside before restarting. If an old retry could
+   replay a confirmed or uncertain delivery, keep the worker stopped until the
+   queue is reconciled. Record each decision and recover only verified missing
+   content, using a distinct name if necessary.
+5. Check that the candidate has released the receiver address before assigning
+   it to the previous receiver. Start only the restored stack. Verify one
+   synthetic scan by downloading it and comparing its digest. Confirm the
+   queue is accounted for before resuming scanning or retiring any volume.
 
-```mermaid
-flowchart LR
-    A["1. docker compose down<br/>volumes stay"] --> B["2. Restore the<br/>previous compose file"]
-    B --> C["3. Copy unuploaded files<br/>out of the volume"]
-    C --> D["4. docker compose up -d"]
-```
+| Tool | Stop and restore |
+|---|---|
+| Compose | Check `docker compose ps` and the actual mounts. For the two-service stack run `docker compose stop smb1`, then `docker compose stop drive-uploader`. Restore the saved Compose file and settings, verify the restored mounts and address, then run `docker compose up -d`. Never use `down -v`. |
+| Portainer | Check the environment, stack and mounts in Containers. Stop the receiver and uploader in order. In Stacks, restore the saved definition and settings with the restored volumes. Check the network and image tags before **Update the stack**. Keep the old volumes. |
 
-1. Stop both containers. The volumes stay in place: `docker compose down`.
-2. Restore the previous compose file, the one that binds `/volume1/printer:/share` and has
-   no `drive-uploader` service.
-3. Before starting it, copy out anything in the `scanner_incoming` volume that has not
-   been uploaded yet:
-
-   ```bash
-   docker run --rm -v scanner-drive-bridge_scanner_incoming:/src -v /volume1/printer:/dst \
-     alpine cp -a /src/. /dst/
-   ```
-
-4. Start the restored stack with `docker compose up -d`.
-
-Rollback never races a deletion. Nothing in `/incoming` is removed before a confirmed
-upload, so step 3 copies exactly the files that never reached Synology Drive.
+For a return to plain Samba, restore the original share mapping without an
+uploader. Reconcile files first. Copying the entire inbox into the share can
+duplicate deliveries or overwrite a different scan with the same name.
 
 ## Backup
 
-| What | Advice |
-|---|---|
-| `scanner_incoming` | Working storage only. Files stay until the upload is confirmed. **Do not back it up.** |
-| `uploader_state` | Worth keeping for a clean upload history, but not precious. If it is lost, files still in `/incoming` are hashed and uploaded again, and `autorename` prevents overwrites. |
-| Team Folder `printer` | A normal DSM shared folder. Cover it with your existing Hyper Backup or Snapshot Replication policy, as before. |
-| `/volume2/docker/smb1-printer/{state,log,cache}` | Samba data, unchanged from the earlier setup. Keep the backup treatment it had. |
+Pause intake, wait for writers to finish and stop the receiver and then the uploader
+using the [stop commands](#roll-back). Confirm they are stopped. Save these together under one
+backup ID with restricted access.
+
+- The entire `scanner_incoming` volume, including hidden files.
+- The complete stopped `uploader_state` volume, including any SQLite WAL and
+  sidecar files. Copying only the database can miss committed work.
+- The stack definition, pinned image versions, network settings, Samba state,
+  configuration, certificates and secrets. Encrypt the backup.
+
+Restore to an isolated directory and check file digests, ownership and
+permissions. Run `PRAGMA integrity_check;` on a disposable restored SQLite
+copy and require `ok`. Check the queue against the saved inventory. Continue
+backing up the Drive Team Folder separately.
+
+For the offline ledger rehearsal run
+`cd uploader && python -m pytest -q tests/test_migration.py` from the repository
+root with development dependencies installed. This uses a simulated Drive
+client. Container startup, address handoff and real delivery still need a
+separate rehearsal.
