@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+import requests
 
 from scanner_drive_bridge.config import Config, ConfigError
 
@@ -79,19 +82,40 @@ def test_defaults_applied(monkeypatch):
 def test_verify_tls_false(monkeypatch):
     _set_required_env(monkeypatch)
     monkeypatch.setenv("SYNOLOGY_VERIFY_TLS", "false")
+    with pytest.raises(ConfigError, match="SYNOLOGY_VERIFY_TLS"):
+        Config.from_env()
+
+
+@pytest.mark.parametrize("host", [
+    "http://nas.example", "https://", "https://name:private@nas.example", "https://nas.example:0",
+    "https://nas.example:65536", "https://nas.example:", "https://nas.example/path",
+    "https://nas.example?private", "https://nas.example#private", "https://nas.example\\other",
+    "https://nas.example%20", "https://nas. example", "https://[bad",
+])
+def test_require_https_origin(host, monkeypatch):
+    _set_required_env(monkeypatch, SYNOLOGY_HOST=host)
+    with pytest.raises(ConfigError, match="SYNOLOGY_HOST") as error:
+        Config.from_env()
+    assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("create", [False, True])
+def test_invalid_explicit_ca(monkeypatch, tmp_path, create):
+    bundle = tmp_path / "ca.pem"
+    if create:
+        bundle.write_text("invalid certificate")
+    _set_required_env(monkeypatch, SYNOLOGY_CA_FILE=str(bundle))
+    with pytest.raises(ConfigError, match="SYNOLOGY_CA_FILE"):
+        Config.from_env()
+
+
+def test_mounted_ca_is_used_by_default(monkeypatch):
+    bundle = Path(requests.certs.where())
+    monkeypatch.setattr("scanner_drive_bridge.config._DEFAULT_CA", bundle)
+    _set_required_env(monkeypatch, SYNOLOGY_CA_FILE=None, SYNOLOGY_HOST="https://nas.example:5001/")
     config = Config.from_env()
-    assert config.synology_verify_tls is False
-
-
-def test_ca_file_ignored_if_missing(monkeypatch, tmp_path, caplog):
-    _set_required_env(monkeypatch)
-    missing = tmp_path / "does-not-exist.pem"
-    monkeypatch.setenv("SYNOLOGY_CA_FILE", str(missing))
-
-    config = Config.from_env()
-
-    assert config.synology_ca_file is None
-    assert any("does not exist" in r.message for r in caplog.records)
+    assert config.synology_ca_file == str(bundle)
+    assert config.synology_host == "https://nas.example:5001"
 
 
 def test_retry_backoff_parsing(monkeypatch):

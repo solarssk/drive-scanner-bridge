@@ -62,10 +62,15 @@ give it to a one-off command, for example
 
 ## TLS to the NAS
 
-Certificate verification is on by default (`SYNOLOGY_VERIFY_TLS=true`) and is never
-downgraded silently. If the NAS uses a self-signed or internal CA, put the CA certificate
-in `secrets/synology_ca` instead of turning verification off. If you do disable it, the
-service logs a warning at startup.
+Use the final HTTPS origin in `SYNOLOGY_HOST`, with an optional port and no
+credentials, path, query or fragment. Redirects are rejected. The certificate
+must cover the configured DNS name or IP address. Keep `SYNOLOGY_VERIFY_TLS=true`.
+Disabling verification prevents startup.
+
+For an internal CA, put its public PEM certificate in `secrets/synology_ca`.
+To require that file even if the mount is missing, set
+`SYNOLOGY_CA_FILE=/run/secrets/synology_ca`. A missing explicit bundle or
+invalid PEM prevents startup. Restart the uploader after replacing certificates.
 
 This is the main reason the project has its own API client; see
 [synology-client.md](synology-client.md).

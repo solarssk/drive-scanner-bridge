@@ -20,7 +20,7 @@ reviewed as a dependency. It was rejected:
 | Concern | The library | This client |
 |---|---|---|
 | Maintenance | Unmaintained: the last commit is from 18 December 2023 | Small enough to own |
-| TLS | Forces `verify=False` for any HTTPS host that looks like an IPv4 literal (`netloc.count('.') >= 3`), which is how most NAS devices are reached on a LAN. `SYNOLOGY_VERIFY_TLS` and `SYNOLOGY_CA_FILE` would have no effect. | Verification is always an explicit choice |
+| TLS | Forces `verify=False` for any HTTPS host that looks like an IPv4 literal (`netloc.count('.') >= 3`), which is how most NAS devices are reached on a LAN. `SYNOLOGY_VERIFY_TLS` and `SYNOLOGY_CA_FILE` would have no effect. | Verified HTTPS is required |
 | Dependencies | Requires `selenium` unconditionally, for a spreadsheet-conversion feature this service never uses | Only `requests` |
 | API versions | A hardcoded `version=2`. An open issue reports `error_code 103` ("method does not exist") at login, which fits version drift. | Versions are discovered from the NAS |
 | Upload call | Right shape (`POST entry.cgi`, `method=upload`, multipart file) but parameters (`dest_folder_path`) from an older API version | Parameters verified on a real NAS; see [Compatibility](#compatibility) |
@@ -30,8 +30,8 @@ reviewed as a dependency. It was rejected:
 [`synology.py`](../uploader/scanner_drive_bridge/synology.py) is a small client of about
 250 lines. Its only dependency is `requests`.
 
-- **TLS is always an explicit choice.** `SYNOLOGY_VERIFY_TLS` and `SYNOLOGY_CA_FILE` are
-  honored, and verification is never downgraded silently.
+- **Verified HTTPS is required.** Use the [TLS settings](security.md#tls-to-the-nas)
+  to trust an internal CA.
 - **API versions are discovered, not hardcoded.** At connect time it calls
   `SYNO.API.Info` to learn which versions this NAS supports. This protects against the
   version drift behind the `error_code 103` problem above.

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import logging
 import os
+import ssl
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +23,34 @@ _DEFAULT_RETRY_BACKOFF = [5, 15, 30, 60, 300]
 
 class ConfigError(RuntimeError):
     """Raised when required configuration is missing or invalid."""
+
+
+_DEFAULT_CA = Path("/run/secrets/synology_ca")
+
+
+def _https_origin(host: str) -> bool:
+    try:
+        parts = urlsplit(host)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not parts.hostname or port == 0:
+        return False
+    if parts.username is not None or parts.path not in ("", "/") or parts.netloc.endswith(":"):
+        return False
+    return not any(char in "?#\\%" or char.isspace() or not char.isprintable() for char in host)
+
+
+def validate_transport(host: str, verify: bool, ca_file: str | None) -> None:
+    if not _https_origin(host):
+        raise ConfigError("SYNOLOGY_HOST must be an HTTPS origin with an optional port")
+    if verify is not True:
+        raise ConfigError("SYNOLOGY_VERIFY_TLS must be true")
+    if ca_file is not None:
+        try:
+            ssl.create_default_context(cafile=ca_file)
+        except (OSError, ValueError):
+            raise ConfigError("SYNOLOGY_CA_FILE must be a readable PEM CA bundle") from None
 
 
 def _validate_scanner_address(name: str, raw: str) -> None:
@@ -210,16 +240,17 @@ class Config:
             raise ConfigError(f"missing required configuration: {', '.join(missing)}")
 
         ca_file = (os.environ.get("SYNOLOGY_CA_FILE") or "").strip() or None
-        if ca_file and not Path(ca_file).is_file():
-            logger.warning("SYNOLOGY_CA_FILE=%s does not exist, ignoring it", ca_file)
-            ca_file = None
+        if ca_file is None and _DEFAULT_CA.exists():
+            ca_file = str(_DEFAULT_CA)
+        verify = _get_bool("SYNOLOGY_VERIFY_TLS", True)
+        validate_transport(host, verify, ca_file)
 
         return cls(
             synology_host=host.rstrip("/"),
             synology_username=username,
             synology_password=password,  # type: ignore[arg-type]
             synology_destination=destination,
-            synology_verify_tls=_get_bool("SYNOLOGY_VERIFY_TLS", True),
+            synology_verify_tls=verify,
             synology_ca_file=ca_file,
             synology_otp_code=_read_secret("SYNOLOGY_OTP_CODE"),
             conflict_action=(os.environ.get("CONFLICT_ACTION") or "autorename").strip(),
