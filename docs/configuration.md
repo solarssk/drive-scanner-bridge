@@ -100,7 +100,13 @@ By default `/incoming` is a staging area that is emptied after each confirmed up
 | `HEALTHCHECK_MAX_BACKLOG_AGE_SECONDS` | `21600` (6 h) | yes | The container is unhealthy if the oldest pending file is older than this. Points to a long-lived backlog. |
 | `LOG_LEVEL` | `INFO` | yes | Python log level. Use `DEBUG` to see the raw shape of unexpected API responses. |
 
-A short Synology outage does not make the container unhealthy. Run the check by hand with
+The check verifies the standard Linux mounts at `/incoming` and `/data`.
+Custom directories are checked for availability and writes without requiring
+a separate mount. Each probe writes and syncs one byte in a temporary file.
+An unverified delivery reports unhealthy immediately. Idle time since the
+last upload does not trigger an alert. See [recovery steps](troubleshooting.md#the-health-check-reports-unhealthy).
+
+Run the check by hand with
 `docker compose exec drive-uploader python3 -m scanner_drive_bridge.main healthcheck`.
 
 ## Scanner address check
