@@ -119,6 +119,10 @@ An idle scanner is healthy if the worker keeps polling and storage accepts write
 | Write failed | Check free space, quota, ownership and read-only mounts. A restart cannot repair permissions or a full disk. |
 | Heartbeat missing or invalid | Wait for the first poll. If the error persists, check the worker logs and heartbeat path. |
 | Worker heartbeat stale or clock incorrect | Check the system clock and stalled I/O. The default loop age limit is 120 seconds. |
+| Scanner listener unavailable | Check the reported port (TCP 445 or 139), receiver address and port ownership. Correct conflicts before restarting. |
+| Scanner accept loop stalled or receiver stopped | Check shutdown events and host resource pressure. If the receiver should be running, restart after correcting the cause and verify both ports. |
+| Invalid receiver status | Check the image version and the heartbeat volume. Wait for a fresh heartbeat from the same worker. |
+| Scanner inbox full or unreadable | Check access, outstanding uploads, retention and active scans. Restore delivery or free confirmed copies. Restarting cannot drain the queue. Never delete an active partial. |
 | Unverified Drive delivery | [Verify the delivery](architecture.md#resolve-an-unverified-upload). Restarting cannot prove that Drive accepted the scan. |
 | Upload backlog too old | Check Drive availability and permissions. The oldest queued scan exceeded the configured limit (6 hours by default). |
 

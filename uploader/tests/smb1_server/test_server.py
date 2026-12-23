@@ -141,3 +141,49 @@ def test_accept_error_then_stop(monkeypatch):
     receiver._accept({listener: Transport.DIRECT})
     receiver._stop.wait.assert_called_once_with(0.5)
     listener.accept.assert_not_called()
+
+
+def test_receiver_reports_both_ports_and_accept_progress(monkeypatch):
+    direct, netbios = Socket(), Socket()
+    netbios.getsockname.return_value = (NETWORK.receiver, 139)
+    for listener in (direct, netbios):
+        listener.getsockopt = Mock(return_value=1)
+    monkeypatch.setattr(server, "socket", Mock(side_effect=[direct, netbios]))
+    clock = Mock(return_value=100)
+    monkeypatch.setattr(server, "monotonic", clock)
+    entered, resume, polled = Event(), Event(), Event()
+
+    def idle(*args):
+        if entered.is_set():
+            polled.set()
+            receiver._stop.wait(0.1)
+        else:
+            entered.set()
+            resume.wait(5)
+        return [], [], []
+
+    monkeypatch.setattr(server, "select", idle)
+    receiver = server.SMB1Server(NETWORK, Mock())
+    assert receiver.status() == "stopped"
+    receiver.start()
+    try:
+        assert entered.wait(2)
+        assert receiver.status() == "ready"
+        direct.getsockopt.return_value = 0
+        assert receiver.status() == "listener_445"
+        direct.getsockopt.return_value = 1
+        netbios.getsockopt.side_effect = OSError("closed")
+        assert receiver.status() == "listener_139"
+        netbios.getsockopt.side_effect = None
+        netbios.getsockname.return_value = ("0.0.0.0", 139)
+        assert receiver.status() == "listener_139"
+        netbios.getsockname.return_value = (NETWORK.receiver, 139)
+        clock.return_value += 31
+        assert receiver.status() == "stalled"
+        resume.set()
+        assert polled.wait(2)
+        assert receiver.status() == "ready"
+    finally:
+        resume.set()
+        receiver.stop()
+    assert receiver.status() == "stopped"

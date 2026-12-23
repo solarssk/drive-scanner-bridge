@@ -88,3 +88,42 @@ def test_mount_check_requires_exact_container_target(tmp_path, monkeypatch):
     assert not health._mounted(Path("/incoming"))
     table.write_text("12 14 0:44 / /data rw - ext4 /dev/example rw\n")
     assert health._mounted(Path("/data"))
+
+
+@pytest.mark.parametrize(("status", "reason"), [
+    ("stalled", "accept loop stalled"),
+    ("stopped", "receiver stopped"),
+    ("listener_139", "TCP 139"),
+    ("listener_445", "TCP 445"),
+    ("private-marker", "invalid receiver status"),
+    ([], "invalid receiver status"),
+])
+def test_receiver_health_and_recovery(ready, status, reason, capsys):
+    heartbeat(ready, receiver_status=status)
+    assert run_healthcheck(ready) == 1
+    output = capsys.readouterr().out
+    assert reason in output
+    assert "private-marker" not in output
+    heartbeat(ready, receiver_status="ready")
+    assert run_healthcheck(ready) == 0
+
+
+def test_inbox_limit_includes_reserved_bytes_only_for_receiver(ready, monkeypatch):
+    monkeypatch.setattr(health, "MAX_INBOX_BYTES", 10)
+    (ready.incoming_dir / "scan.pdf").write_bytes(b"123456")
+    partial = ready.incoming_dir / ".smb-test.partial"
+    partial.write_bytes(b"1234")
+    assert run_healthcheck(ready) == 0
+    heartbeat(ready, receiver_status="ready")
+    assert health.failure_reason(ready) == "scanner inbox full"
+    partial.unlink()
+    assert run_healthcheck(ready) == 0
+
+
+def test_cannot_measure_inbox(ready, monkeypatch):
+    def unreadable(path):
+        raise PermissionError("private-marker")
+
+    heartbeat(ready, receiver_status="ready")
+    monkeypatch.setattr(health, "inbox_bytes", unreadable)
+    assert health.failure_reason(ready) == "scanner inbox unreadable"

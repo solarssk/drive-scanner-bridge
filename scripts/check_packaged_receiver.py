@@ -58,7 +58,9 @@ def check():
     with closing(StateStore(config.state_db_path)) as state:
         assert state.counts()["uploaded"] == 2
     assert not list(config.incoming_dir.iterdir())
-    assert run_healthcheck(config) == 0
+    heartbeat = json.loads(config.heartbeat_path.read_text())
+    assert heartbeat["receiver_status"] == "stopped"
+    assert run_healthcheck(config) == 1
     print("Packaged receiver passed")
 
 

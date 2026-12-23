@@ -136,10 +136,10 @@ class Worker:
             self.startup()
             while not self._stop:
                 self._loop_once()
-                self._write_heartbeat()
+                self._write_heartbeat(receiver.status() if receiver is not None else None)
                 if not self._stop:
                     self._sleep(self._config.scan_interval_seconds)
-            self._write_heartbeat()
+            self._write_heartbeat("stopped" if receiver is not None else None)
             logger.info("worker stopped cleanly")
 
     def _loop_once(self) -> None:
@@ -405,10 +405,11 @@ class Worker:
 
     # -- observability ---------------------------------------------------
 
-    def _write_heartbeat(self) -> None:
+    def _write_heartbeat(self, receiver_status: str | None = None) -> None:
         counts = self._state.counts(self._clock())
         payload = {
             "last_loop_at": self._clock(),
+            "receiver_status": receiver_status,
             "last_auth_success_at": self.last_auth_success_at,
             "last_upload_at": self.last_upload_at,
             "last_error": self.last_error,

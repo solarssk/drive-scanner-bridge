@@ -4,8 +4,9 @@ import logging
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from select import select
-from socket import SHUT_RDWR, SO_REUSEADDR, SOL_SOCKET, socket
+from socket import SHUT_RDWR, SO_ACCEPTCONN, SO_REUSEADDR, SOL_SOCKET, socket
 from threading import Event, Lock, Thread
+from time import monotonic
 
 from ..config import ScannerNetwork
 from .errors import ProtocolError
@@ -27,6 +28,25 @@ class SMB1Server:
         self._lock = Lock()
         self._clients: dict[socket, Thread] = {}
         self._resources: ExitStack | None = None
+        self._listeners: dict[socket, Transport] = {}
+        self._acceptor: Thread | None = None
+        self._last_poll = 0.0
+
+    def status(self) -> str:
+        """Sample local sockets and accept-loop progress without opening a connection."""
+        if self._acceptor is None or not self._acceptor.is_alive():
+            return "stopped"
+        for listener, transport in self._listeners.items():
+            try:
+                bound = listener.getsockname() == (self._network.receiver, transport.value)
+                if bound and listener.getsockopt(SOL_SOCKET, SO_ACCEPTCONN):
+                    continue
+            except OSError:
+                pass
+            return f"listener_{transport.value}"
+        if monotonic() - self._last_poll > IDLE_SECONDS:
+            return "stalled"
+        return "ready"
 
     def start(self) -> None:
         if self._resources is not None:
@@ -44,7 +64,10 @@ class SMB1Server:
             for listener in listeners:
                 listener.listen(_MAX_CLIENTS)
             thread = Thread(target=self._accept, args=(listeners,), name="scanner-accept")
+            self._last_poll = monotonic()
             thread.start()
+            self._acceptor = thread
+            self._listeners = listeners
             stack.callback(thread.join)
             stack.callback(self._stop.set)
             self._resources = stack.pop_all()
@@ -53,6 +76,8 @@ class SMB1Server:
         if self._resources is not None:
             self._resources.close()
             self._resources = None
+            self._listeners = {}
+            self._acceptor = None
 
     def _interrupt(self) -> None:
         # The accept thread has exited. Wake blocking reads before joining workers.
@@ -74,6 +99,7 @@ class SMB1Server:
                     with suppress(BlockingIOError, ConnectionAbortedError):
                         client, _ = listener.accept()
                         self._dispatch(client, listeners[listener])
+                self._last_poll = monotonic()
             except OSError:
                 _LOG.warning("Scanner accept failed")
                 self._stop.wait(0.5)

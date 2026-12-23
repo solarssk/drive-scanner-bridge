@@ -27,9 +27,9 @@ def locked_inbox(path: Path) -> Iterator[int]:
         os.close(fd)
 
 
-def reserve(directory: int, fd: int, end: int, file_limit: int, limit: int) -> int:
+def inbox_bytes(directory: int | Path) -> int:
     """Count logical lengths, including sparse gaps, pending scans and partials."""
-    used = end - os.fstat(fd).st_size
+    used = 0
     with os.scandir(directory) as entries:
         for entry in entries:
             try:
@@ -39,6 +39,11 @@ def reserve(directory: int, fd: int, end: int, file_limit: int, limit: int) -> i
                 continue
             if S_ISREG(info.st_mode):
                 used += info.st_size
+    return used
+
+
+def reserve(directory: int, fd: int, end: int, file_limit: int, limit: int) -> int:
+    used = inbox_bytes(directory) + end - os.fstat(fd).st_size
     if used > limit:
         raise ProtocolError("inbox byte limit exceeded")
     # Other processes see the reservation in st_size. Near capacity grow exactly

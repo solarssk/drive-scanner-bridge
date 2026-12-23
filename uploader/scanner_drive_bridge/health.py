@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryFile
 
 from .config import Config
+from .smb1_server.inbox import MAX_INBOX_BYTES, inbox_bytes
 
 _MOUNTINFO = Path("/proc/self/mountinfo")
 _VOLUME_ROOTS = {Path("/incoming"), Path("/data")}
@@ -46,6 +47,29 @@ def _number(value: object) -> float:
     return value
 
 
+_RECEIVER_ERRORS = {
+    "listener_445": "scanner listener unavailable on TCP 445",
+    "listener_139": "scanner listener unavailable on TCP 139",
+    "stalled": "scanner accept loop stalled",
+    "stopped": "scanner receiver stopped",
+}
+
+
+def _receiver(status: object, inbox: Path) -> str | None:
+    if status is None:
+        return None  # uploader-only deployments
+    if not isinstance(status, str):
+        return "invalid receiver status"
+    if status != "ready":
+        return _RECEIVER_ERRORS.get(status, "invalid receiver status")
+    try:
+        if inbox_bytes(inbox) >= MAX_INBOX_BYTES:
+            return "scanner inbox full"
+    except OSError:
+        return "scanner inbox unreadable"
+    return None
+
+
 def _heartbeat(config: Config) -> str | None:
     try:
         payload = json.loads(config.heartbeat_path.read_text())
@@ -63,7 +87,7 @@ def _heartbeat(config: Config) -> str | None:
         return "unverified Drive delivery"
     if pending_age > config.healthcheck_max_backlog_age_seconds:
         return "upload backlog too old"
-    return None
+    return _receiver(payload.get("receiver_status"), config.incoming_dir)
 
 
 def failure_reason(config: Config) -> str | None:

@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- When the embedded SMB1 receiver is enabled, the health check reports
+  `unhealthy` if either listener (TCP 445 or 139) is unavailable, the receiver
+  stops, the accept loop stalls for over 30 seconds, or the inbox is full
+  or unreadable. Uploader-only deployments skip these checks.
+
 - Report missing storage, failed writes and unverified deliveries in the
   [health check](docs/troubleshooting.md#the-health-check-reports-unhealthy).
 
