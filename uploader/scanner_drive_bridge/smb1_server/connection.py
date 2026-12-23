@@ -9,7 +9,7 @@ from typing import BinaryIO
 from .commands import CLOSE, WRITE_ANDX, Close, parse_file_request, write_reply
 from .errors import ProtocolError
 from .files import IncomingFileWriter
-from .framing import Transport, encode_message, read_frame
+from .framing import Transport, encode_message, next_message
 from .setup import parse_setup, setup_reply
 from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
 from .wire import Block, Header, encode_blocks, parse_blocks
@@ -118,7 +118,11 @@ class Session:
         """Serve one admitted connection. The caller owns deadlines and socket cleanup."""
         with self:
             while not self._closed:
-                packet = read_frame(stream, transport)
+                packet = next_message(stream, transport)
+                if packet is None:
+                    if self._tree is not None and self._tree.current is not None:
+                        raise ProtocolError("disconnect during open scan")
+                    return
                 sendall(encode_message(self.handle(packet)))
 
     def _allocate(self) -> int:

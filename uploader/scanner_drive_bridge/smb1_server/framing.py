@@ -29,7 +29,18 @@ def read_frame(stream: BinaryIO, transport: Transport, *, session_request: bool 
     """Read one bounded blocking frame. The caller sets connection deadlines."""
     if session_request and transport is not Transport.NETBIOS:
         raise ValueError("session requests require NetBIOS")
-    prefix = _read_exact(stream, 4)
+    return _payload(stream, transport, _read_exact(stream, 4), session_request)
+
+
+def next_message(stream: BinaryIO, transport: Transport) -> bytes | None:
+    """Only EOF before the next prefix can represent a clean disconnect."""
+    first = stream.read(1)
+    if first == b"":
+        return None
+    return _payload(stream, transport, first + _read_exact(stream, 3), False)
+
+
+def _payload(stream: BinaryIO, transport: Transport, prefix: bytes, session_request: bool) -> bytes:
     if prefix[0] != (0x81 if session_request else 0):
         raise ProtocolError("unexpected frame type")
     if transport is Transport.NETBIOS and prefix[1] & 0xFE:

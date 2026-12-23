@@ -82,6 +82,9 @@ def parse_create(header: Header, block: Block) -> Create:
     terminator = b"\0\0" if unicode else b"\0"
     if not raw.endswith(terminator) or size not in (len(raw), len(raw) - len(terminator)):
         raise ProtocolError("invalid filename length")
+    # Samba counts the terminated name and appends one extra empty string.
+    if size == len(raw) - len(terminator) and raw.endswith(terminator * 2):
+        raw = raw[:size]
     name = sanitize_filename(_text(raw[:-len(terminator)], unicode))
     # FILE_WRITE_THROUGH and FILE_NO_INTERMEDIATE_BUFFERING both require sync.
     return Create(name, through=bool(options & 0x0A))
