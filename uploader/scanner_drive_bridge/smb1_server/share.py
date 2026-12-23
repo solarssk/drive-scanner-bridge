@@ -1,4 +1,4 @@
-"""Standalone tree and file commands for a single write-only disk share."""
+"""Tree and file commands for a single write-only disk share."""
 
 from dataclasses import dataclass
 from struct import Struct, pack
@@ -29,20 +29,25 @@ def _text(raw: bytes, unicode: bool) -> str:
     return text
 
 
-def connect_share(header: Header, block: Block, share: str) -> Block:
+def connect_share(header: Header, block: Block, share: str, *, offset: int = 32) -> Block:
     """User-level tree connect. The session has already been admitted."""
     if len(block.words) != _TREE.size:
         raise ProtocolError("invalid tree connect parameters")
     flags, password_length = _TREE.unpack(block.words)
     if flags & 1 or password_length != 1 or not block.data.startswith(b"\0"):
         raise ProtocolError("unsupported tree connect mode")
-    # The single null password ends at offset 44, already UTF-16 aligned.
+    # The path follows WordCount, eight parameter bytes, ByteCount and a null password.
     unicode = bool(header.flags2 & _UNICODE)
+    start = 1
+    if unicode and (offset + 12) % 2:
+        if block.data[1:2] != b"\0":
+            raise ProtocolError("missing tree path alignment")
+        start += 1
     terminator = b"\0\0" if unicode else b"\0"
     for service in (b"A:\0", b"?????\0"):
         tail = terminator + service
         if block.data.endswith(tail):
-            path = _text(block.data[1:-len(tail)], unicode)
+            path = _text(block.data[start:-len(tail)], unicode)
             break
     else:
         raise ProtocolError("expected disk service")

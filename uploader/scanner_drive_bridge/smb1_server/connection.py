@@ -1,7 +1,7 @@
 """File and share lifetimes after the scanner has been admitted."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import BinaryIO
@@ -10,6 +10,7 @@ from .commands import CLOSE, WRITE_ANDX, Close, parse_file_request, write_reply
 from .errors import ProtocolError
 from .files import IncomingFileWriter
 from .framing import Transport, encode_message, read_frame
+from .setup import parse_setup, setup_reply
 from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
 from .wire import Block, Header, encode_blocks, parse_blocks
 
@@ -73,6 +74,34 @@ class Session:
         self._next_id = 1
         self._closed = False
 
+    @classmethod
+    def establish(
+        cls, packet: bytes, *, admit: Callable[[bytes], int | None], share: str, inbox: Path, max_bytes: int,
+    ) -> tuple["Session", bytes]:
+        """The caller must authenticate this request and assign its UID or return None."""
+        header, tree, offset = parse_setup(packet)
+        uid = admit(packet)
+        if uid is None or isinstance(uid, bool):
+            raise ProtocolError("session admission denied")
+        session = cls(uid=uid, share=share, inbox=inbox, max_bytes=max_bytes)
+        replies = [setup_reply(header)]
+        if tree is not None:
+            replies.append(session._connect(header, tree, offset))
+        return session, session._reply(replace(header, tid=0), replies, 0)
+
+    def _connect(self, header: Header, block: Block, offset: int = 32) -> Block:
+        response = connect_share(header, block, self._share, offset=offset)
+        self._tree = Tree(self._allocate())
+        return response
+
+    def _reply(self, header: Header, blocks: list[Block], status: int) -> bytes:
+        reply = Header(
+            header.command, status=status, flags=0x80 | (header.flags & 0x18), flags2=header.flags2 & 0xC001,
+            pid_high=header.pid_high, pid_low=header.pid_low, mid=header.mid, uid=self._uid,
+            tid=self._tree.tid if self._tree else header.tid,
+        )
+        return encode_blocks(reply, blocks)
+
     def __enter__(self) -> "Session":
         return self
 
@@ -110,12 +139,7 @@ class Session:
             if len(blocks) != 1 or len(packet) != 35 + len(block.words) + len(block.data):
                 raise ProtocolError("expected one complete command")
             response, status = self._dispatch(header, block, packet)
-            reply = Header(
-                header.command, status=status, flags=0x80 | (header.flags & 0x18), flags2=header.flags2 & 0xC001,
-                pid_high=header.pid_high, pid_low=header.pid_low, mid=header.mid, uid=self._uid,
-                tid=self._tree.tid if self._tree else header.tid,
-            )
-            return encode_blocks(reply, [response])
+            return self._reply(header, [response], status)
         except (OSError, ProtocolError):
             self.close()
             raise
@@ -125,9 +149,7 @@ class Session:
             self.close()
             return Block(LOGOFF, bytes(4), b""), 0
         if block.command == TREE_CONNECT and self._tree is None:
-            response = connect_share(header, block, self._share)
-            self._tree = Tree(self._allocate())
-            return response, 0
+            return self._connect(header, block), 0
         tree = self._tree
         if tree is None or header.tid != tree.tid:
             raise ProtocolError("invalid tree")
