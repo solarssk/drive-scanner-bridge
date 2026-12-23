@@ -5,7 +5,7 @@
 
 | Version | Plan | Status |
 |---|---|---|
-| 0.2.0 | [Single container with an embedded SMB1 server](0.2.0-single-container-smb1.md) | Designed, not started |
+| 1.0.0 | [Single container with an embedded SMB1 server](1.0.0-single-container-smb1.md) | Planned |
 
 ## How a plan is used
 
