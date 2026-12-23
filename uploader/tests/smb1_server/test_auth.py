@@ -74,3 +74,45 @@ def test_refuse_other_principals(monkeypatch, tmp_path, principal):
     reply = Header.parse(client.sendall.call_args.args[0][4:])
     assert reply.status == 0xC000006D and reply.uid == 0
     assert not list(tmp_path.iterdir())
+
+
+def test_missing_mechanism_restores_environment(monkeypatch, tmp_path):
+    module = Mock()
+    module.Credentials.return_value.mechs = []
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
+    monkeypatch.setenv("NTLM_USER_FILE", str(tmp_path / "original"))
+    monkeypatch.delenv("LM_COMPAT_LEVEL", raising=False)
+    with pytest.raises(ConfigError, match="GSS-NTLMSSP unavailable"), auth.credentials("synthetic-test"):
+        pytest.fail("started without NTLM")
+    module.SecurityContext.assert_not_called()
+    assert os.environ["NTLM_USER_FILE"] == str(tmp_path / "original")
+    assert "LM_COMPAT_LEVEL" not in os.environ
+
+
+@pytest.mark.parametrize("flags,principal", [(FLAGS, "prt01"), (FLAGS | 0x8000, "WORKGROUP\\PRT01\0")])
+def test_session_starts_only_after_final_token(monkeypatch, tmp_path, flags, principal):
+    module = Mock()
+    module.OID.from_int_seq.side_effect = str
+    module.Credentials.return_value.mechs = [auth._NTLM]
+    ctx = module.SecurityContext.return_value
+    ctx.mech, ctx.initiator_name = auth._NTLM, principal
+    session = Mock()
+
+    def step(token):
+        session.assert_not_called()
+        assert token == b"x"
+        ctx.complete = ctx.step.call_count == 2
+        return None if ctx.complete else b"challenge"
+
+    ctx.step.side_effect = step
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
+    monkeypatch.setattr(auth.secrets, "randbelow", lambda _: 41)
+    monkeypatch.setattr(auth, "Session", session)
+    source = BytesIO(b"".join(map(encode_message, [offer(flags), setup(flags=flags), setup(42, flags=flags)])))
+    client = Mock()
+    client.recv.side_effect = source.read
+    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.DIRECT)
+    replies = [Header.parse(call.args[0][4:]) for call in client.sendall.call_args_list]
+    assert [(r.uid, r.status) for r in replies] == [(0, 0), (42, 0xC0000016), (42, 0)]
+    session.assert_called_once_with(uid=42, share="printshare", inbox=tmp_path, max_bytes=auth.MAX_SCAN_BYTES)
+    session.return_value.serve.assert_called_once()
