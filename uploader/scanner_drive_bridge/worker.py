@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import time
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -13,6 +13,8 @@ from typing import Callable, Optional
 from .cleanup import recover_cleanup, remove_verified
 from .config import Config
 from .scanner import StabilityTracker
+from .smb1_server import SMB1Server
+from .smb1_server.inbox import recover_partials
 from .state import FileRecord, StateStore, hash_file
 from .synology import SynologyAPIError, SynologyDriveClient, UploadRejected
 
@@ -124,8 +126,13 @@ class Worker:
 
     # -- main loop -----------------------------------------------------------
 
-    def run_forever(self) -> None:
-        with closing(self._client):
+    def run_forever(self, receiver: SMB1Server | None = None) -> None:
+        with closing(self._client), ExitStack() as resources:
+            if receiver is not None:
+                recover_partials(self._config.incoming_dir)
+                receiver.start()
+                resources.callback(receiver.stop)
+                logger.info("Scanner receiver listening")
             self.startup()
             while not self._stop:
                 self._loop_once()
