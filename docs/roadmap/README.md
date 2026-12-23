@@ -1,18 +1,23 @@
 # Roadmap
 
-**In short:** the plans for what comes next. What has already shipped is in the
-[CHANGELOG](../../CHANGELOG.md), not here, so that each fact lives in one place.
+**In short:** the next release aims to replace Samba with an embedded receiver while keeping the scanner destination unchanged.
 
-| Version | Plan | Status |
-|---|---|---|
-| 1.0.0 | [Single container with an embedded SMB1 server](1.0.0-single-container-smb1.md) | Planned |
+[All guides](../README.md) · [Published changes](../../CHANGELOG.md) · [Full 1.0.0 design](1.0.0-single-container-smb1.md)
+
+## Which instructions apply?
+
+| Goal | Use |
+|---|---|
+| Run the published two-container stack | [Installation guide](../deployment.md#before-you-start) |
+| Test the proposed layout on an isolated host | [One-shot Compose rehearsal](../deployment.md#rehearse-the-single-service-layout) |
+| Review work in progress | [Release checklist](1.0.0-single-container-smb1.md#release-checklist) |
+| Plan acceptance testing | [Hardware checks](1.0.0-single-container-smb1.md#what-only-the-real-scanner-can-tell-us) |
+
+The rehearsal checks configuration and exits. Keep the existing receiver in place
+until access controls and delivery have been verified with the scanner.
 
 ## How a plan is used
 
-1. A plan describes the goal, the decisions already made and the work breakdown.
-2. When work starts, a milestone with the version name is created and each work item
-   becomes an issue in it.
-3. When a plan ships, its status here changes and the result goes into the CHANGELOG.
-
-New plans are added as `<version>-<short-name>.md` in this folder, with a row in the
-table above.
+1. Add `<version>-<short-name>.md` here and link it from this page.
+2. Track the work in a milestone named after the version, with an issue for each task.
+3. When the release ships, update its status here and record the result in the changelog.

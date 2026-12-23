@@ -1,11 +1,14 @@
 # Architecture
 
-**In short:** the scanner writes to a Samba share, the uploader picks up each finished file
-and sends it to Synology Drive through the Drive API, and a small ledger makes sure no scan
-is lost or uploaded twice. Settings that tune this are in
-[configuration.md](configuration.md).
+**In short:** Samba receives the scan. The uploader waits for a stable file and sends it to Drive.
+SQLite records the result so the service can recover after a restart.
+
+**Trouble after a restart?** [Check an uncertain upload](#resolve-an-unverified-upload) before sending the file again.
 
 ## Contents
+
+<details>
+<summary>Jump to a section</summary>
 
 - [Why the bridge exists](#why-the-bridge-exists)
 - [How a scan travels](#how-a-scan-travels)
@@ -14,54 +17,36 @@ is lost or uploaded twice. Settings that tune this are in
 - [Deciding when a file is complete](#deciding-when-a-file-is-complete)
 - [Retries](#retries)
 - [The scanner side](#the-scanner-side)
+- [Single-service rehearsal](#single-service-rehearsal)
+
+</details>
 
 ## Why the bridge exists
 
-On the NAS this project was built for, Synology Drive has a confirmed bug. Files that are
-written to a shared folder from outside Drive are sometimes never picked up.
+On the original NAS, some scans appeared in File Station but never appeared
+in Drive. The bridge sends each file to the Drive API instead of relying
+on a filesystem notification.
 
-| Step | What happens |
-|---|---|
-| 1 | `synotifyd` receives the filesystem change event and creates the queue file `@drive.synotifyd.queue.toread.*` |
-| 2 | The queue generation counter goes up |
-| 3 | The event is **not** consumed: `minimum gen in EventManager` stays at `0` |
-| 4 | The file exists on disk and in File Station, but never appears in Synology Drive |
+<details>
+<summary>What the NAS logs showed</summary>
 
-The only reliable workaround found was a manual rescan:
+`synotifyd` received a change and created `@drive.synotifyd.queue.toread.*`.
+The queue generation increased while `minimum gen in EventManager` stayed
+at zero. A manual rescan made the file visible. The bridge needs no rescan.
 
-```bash
-/var/packages/SynologyDrive/target/bin/cloud-control synotifyd-rescan --view_id 21 --path /
-```
-
-> [!NOTE]
-> That command is a workaround, and this project does not rely on it. The bridge avoids
-> the filesystem-event pipeline completely.
-
-The idea:
-
-1. Scans never get written to the Team Folder directly. They land in a private inbox.
-2. `drive-uploader` uploads each file through the Synology Drive API
-   (`SYNO.SynologyDrive.Files`), the same path the Synology Drive client uses.
-3. When the API accepts the upload, Drive already knows about the file. No separate
-   notification step is left that could fail.
+</details>
 
 ## How a scan travels
 
+The two services share an inbox. Only the uploader talks to Drive.
+
 ```mermaid
-flowchart LR
-    scanner["🖨️ Legacy scanner"]
-    subgraph docker["Docker on the NAS"]
-        direction LR
-        smb["smb1-printer<br/>Samba, SMB1/NT1"]
-        inbox[("scanner_incoming<br/>/incoming")]
-        up["🐍 drive-uploader"]
-        db[("uploader_state<br/>SQLite ledger")]
-    end
-    drive["☁️ Synology Drive<br/>Team Folder: printer"]
-    scanner -->|"SMB1"| smb --> inbox
-    inbox -->|"polls"| up
-    up <--> db
-    up -->|"HTTPS: Drive API upload"| drive
+flowchart TD
+    scanner["Scanner"] -->|"SMB1"| smb["Samba"]
+    smb --> inbox[("Private inbox")]
+    inbox --> up["Uploader"]
+    up <--> db[("SQLite history")]
+    up -->|"HTTPS"| drive["Drive Team Folder"]
 ```
 
 | Component | Role |
@@ -79,8 +64,8 @@ that, see [Troubleshooting](troubleshooting.md#drive-uploader-cannot-reach-the-n
 
 ## How a file is processed
 
-Each file moves through these stages. Only the last three are stored in the ledger. The
-first two live in memory.
+Detection and stability checks run in memory. SQLite tracks the remaining states.
+The development build adds `unresolved` for uncertain deliveries.
 
 ```mermaid
 stateDiagram-v2
@@ -92,7 +77,7 @@ stateDiagram-v2
     uploading --> pending: local open failed or authentication rejected
     uploading --> unresolved: delivery uncertain
     unresolved --> uploaded: digest verified
-    uploaded --> [*]: local file deleted
+    uploaded --> [*]: apply retention policy
 ```
 
 | Stage | Meaning |
@@ -106,8 +91,8 @@ stateDiagram-v2
 
 ## No duplicates and no lost scans
 
-This is the part that does the most damage when done carelessly, so the rules are exact.
-They are also documented in the `worker.py` and `state.py` docstrings.
+The worker compares file contents and records delivery before cleanup.
+These rules describe the development build. Keep backups when changing versions.
 
 | # | Rule | Why |
 |---|---|---|
@@ -153,21 +138,32 @@ keeps the file and retries verification at the last backoff interval.
 
 ### Resolve an unverified upload
 
-1. Check `unresolved_count` in the heartbeat. Stop the uploader and pause
-   scanning. Back up the inbox and SQLite database, including its WAL.
-2. Open the state database (default `/data/state.db`) with SQLite and inspect
-   `SELECT sha256, original_name, destination, upload_name, attempts FROM files WHERE state='unresolved'`.
-   Older attempts may lack a recorded destination. Check the original account,
-   folder and possible renamed copies. Compare SHA-256 of downloaded bytes
-   with the recorded digest. Preserve any different scan at the local path.
-3. If verified, set `state='uploaded'`, `uploaded_name`, `uploaded_file_id`,
-   `updated_at=unixepoch()` and `last_error=NULL` on that row only. If you have
-   independently confirmed no delivery and the local hash matches, set
-   `state='pending'` and `next_retry_at=0` instead. For either update, use
-   `WHERE sha256='<full digest>' AND state='unresolved'` and verify one row
-   changed before committing. Restore the original account before retrying.
-4. If uncertain, leave the row unchanged. Restart the uploader and check the
-   heartbeat before resuming scanning. Never clear the ledger to force a retry.
+For builds with `unresolved` records, pause scanning and stop the uploader.
+[Back up](deployment.md#backup) the inbox and database, including the WAL.
+Keep the original account and destination available.
+
+1. Inspect the affected records in `/data/state.db` using SQLite.
+
+   ```sql
+   SELECT sha256, original_name, destination, upload_name, attempts
+   FROM files WHERE state = 'unresolved';
+   ```
+
+2. Check the original folder, including renamed copies. Older rows may lack
+   a destination. Compare downloaded bytes with the recorded SHA-256 digest.
+   Preserve any newer file that reused the local name.
+3. Choose the action below. If you edit SQLite, use a transaction and restrict
+   it to `WHERE sha256='<full digest>' AND state='unresolved'`. Confirm exactly
+   one row changed before committing.
+
+| Evidence | Action |
+|---|---|
+| Delivery still uncertain | Leave the row and file untouched. |
+| Verified Drive copy | Record `state='uploaded'`, `uploaded_name`, `uploaded_file_id`, `updated_at=unixepoch()` and `last_error=NULL`. |
+| Confirmed absent and local digest matches | Restore the original account. Set `state='pending'` and `next_retry_at=0`. |
+
+Restart the uploader and check the heartbeat before resuming scanning.
+Never clear the ledger to force a retry.
 
 ## Deciding when a file is complete
 
@@ -201,14 +197,14 @@ flowchart TD
 
 ## Retries
 
-A local read failure before sending or an authentication rejection triggers backoff along `RETRY_BACKOFF_SECONDS`. With the default
-`5,15,30,60,300`, the waits and log messages look like this:
+For a local read failure or authentication rejection, the default
+`RETRY_BACKOFF_SECONDS` schedule works as follows.
 
-| Failure number | 1 | 2 | 3 | 4 | 5 | 6 | 7 and later |
-|---|---|---|---|---|---|---|---|
-| Wait before the retry | 5 s | 15 s | 30 s | 60 s | 300 s | 300 s | 300 s |
-| Log level | `WARNING` | `WARNING` | `WARNING` | `WARNING` | `WARNING` | `ERROR` | `ERROR` |
-| Message | `upload failed attempt=N` | same | same | same | same | `permanent upload failure` | `upload still failing` |
+| Failure | Delay | Log |
+|---|---|---|
+| 1 to 5 | 5, 15, 30, 60, then 300 seconds | `WARNING` · `upload failed attempt=N` |
+| 6 | 300 seconds | `ERROR` · `permanent upload failure` |
+| 7 onward | 300 seconds | `ERROR` · `upload still failing` |
 
 > [!IMPORTANT]
 > A file is never given up on and never deleted after a failure. It is deleted only after
@@ -219,14 +215,6 @@ The last interval repeats for as long as the problem lasts.
 SQLite stores the failure count separately from upload attempts. A failed
 hash read advances the delay across restarts without recording a new upload
 attempt. Confirmed delivery resets the failure count.
-
-### Single-service rehearsal
-
-The [rehearsal](deployment.md#rehearse-the-single-service-layout) attaches
-`drive-uploader` to both the project bridge and an isolated scanner network.
-The fixed address belongs to the service on the scanner network. The project
-has its own `scanner_incoming` and `uploader_state` volumes. Its only process
-validates settings and exits before the worker starts.
 
 ## The scanner side
 
@@ -240,3 +228,15 @@ over SMB1/NT1, with the same Samba compatibility settings as before:
 
 The one change is where the share is stored: `/share` is backed by the `scanner_incoming`
 volume instead of a bind mount to `/volume1/printer`.
+
+## Single-service rehearsal
+
+The [rehearsal](deployment.md#rehearse-the-single-service-layout) attaches
+`drive-uploader` to both the project bridge and an isolated scanner network.
+The fixed address belongs to the service on the scanner network. The project
+has its own `scanner_incoming` and `uploader_state` volumes. Its only process
+validates settings and exits before the worker starts.
+
+---
+
+[All guides](README.md) · [Back to top](#architecture)

@@ -1,11 +1,13 @@
 # Maintenance guide
 
-**In short:** how this repository is kept in order. It records the playbook tier, the
-conventions that are not obvious from the code, and the pitfalls already hit. Contribution
-rules are in [CONTRIBUTING.md](../CONTRIBUTING.md). Releases are in
-[releasing.md](releasing.md).
+**In short:** check merge requirements, review dependency updates and maintain the project’s Tier 2 controls.
+
+[Prepare a PR](../CONTRIBUTING.md) · [Diagnose CI](../.github/workflows/README.md) · [Publish a release](releasing.md)
 
 ## Contents
+
+<details>
+<summary>Jump to a section</summary>
 
 - [Playbook tier](#playbook-tier)
 - [Conventions](#conventions)
@@ -14,6 +16,8 @@ rules are in [CONTRIBUTING.md](../CONTRIBUTING.md). Releases are in
 - [Python dependencies](#python-dependencies)
 - [Pinning actions](#pinning-actions)
 - [Container scanning](#container-scanning)
+
+</details>
 
 ## Playbook tier
 
@@ -25,6 +29,9 @@ SonarCloud and Codecov are Tier 3 items that were added deliberately.
 > Do not add more Tier 3 machinery (DAST, a user-facing wiki) unless the scope actually grows.
 > An SBOM is not Tier 3: the playbook requires one at Tier 2 for any repository that publishes a
 > container image, which this one does.
+
+<details>
+<summary>Audit checklist by playbook tier</summary>
 
 | Tier | Item | Status |
 |---|---|---|
@@ -62,6 +69,8 @@ SonarCloud and Codecov are Tier 3 items that were added deliberately.
 
 Keep this table current when an item changes status.
 
+</details>
+
 ## Conventions
 
 | Topic | Rule |
@@ -89,6 +98,9 @@ The `Sonar` and `Codecov` jobs report failures independently. Neither is require
 by branch protection. Both run on trusted changes and skip fork and Dependabot PRs.
 A missing token on a trusted run fails the corresponding job.
 
+<details>
+<summary>Diagnose SonarCloud and Codecov failures</summary>
+
 Sonar checks `SONAR_TOKEN`, scans the project and waits for the quality gate.
 Check the [SonarCloud project](https://sonarcloud.io/dashboard?id=solarssk_drive-scanner-bridge)
 for the analyzed revision. If authentication fails, check service availability,
@@ -98,13 +110,14 @@ Update the Actions secret and rerun the failed job. Never print the token.
 Codecov uses `CODECOV_TOKEN` for both uploads. The test report upload still runs
 if the coverage upload fails. Check both steps when diagnosing a failure.
 
+</details>
+
 > [!IMPORTANT]
 > Renaming a job changes its check name. Update the branch protection contexts in the same
 > change, or every pull request waits forever for a check that no longer exists.
 
-The reason for report-only: the two external checks have no "skipped" state. A pull
-request that cannot read repository secrets (Dependabot, forks) never receives them, so
-requiring them would leave those pull requests blocked for good.
+Fork and Dependabot runs cannot read repository secrets. Requiring these external
+reports would block those contributions.
 
 ## Dependabot
 
@@ -179,3 +192,7 @@ picked it up yet. Check the log, then bump or change the base image.
 > [!WARNING]
 > Do not blanket-ignore findings. Any `.trivyignore` entry needs a CVE id, a reason and an
 > expiry date.
+
+---
+
+[All guides](README.md) · [Back to top](#maintenance-guide)

@@ -1,10 +1,18 @@
 # Security
 
-**In short:** the password lives in a read-only file, never in the image, a log or a URL.
-The container runs with the least privilege that works, and the image is built from pinned,
-scanned bases. To report a vulnerability, use [SECURITY.md](../SECURITY.md).
+**In short:** isolate the scanner, use separate passwords and verify the NAS certificate.
+[Report a suspected vulnerability privately](../SECURITY.md).
+
+| Check before scanning | What to verify |
+|---|---|
+| Scanner | Only the intended device can reach the legacy share. |
+| DSM account | It can write to the destination and has no unnecessary privileges. |
+| Docker host | Only trusted operators can read the configuration and inspect containers. |
 
 ## Contents
+
+<details>
+<summary>Jump to a section</summary>
 
 - [Secrets and credentials](#secrets-and-credentials)
 - [Two-factor authentication](#two-factor-authentication)
@@ -14,24 +22,13 @@ scanned bases. To report a vulnerability, use [SECURITY.md](../SECURITY.md).
 - [Vulnerability scanning](#vulnerability-scanning)
 - [Supply chain](#supply-chain)
 
+</details>
+
 ## Secrets and credentials
 
-Nothing secret is stored in the source or in the image. This is where each secret lives and
-where it goes:
-
-```mermaid
-flowchart LR
-    subgraph host["NAS filesystem (not in git)"]
-        pw["secrets/synology_password"]
-        env[".env"]
-    end
-    subgraph c["drive-uploader<br/>read-only, non-root"]
-        app["worker"]
-    end
-    pw -->|"bind mount, read-only<br/>/run/secrets"| app
-    app -->|"HTTPS, certificate verified,<br/>password in the POST body"| dsm["☁️ DSM / Synology Drive"]
-    env -->|"SMB_PRT01_PASSWORD"| smb["smb1-printer"]
-```
+The released Samba container receives its password as a command argument.
+Anyone who can inspect the container may see it. Protect `.env`, Portainer
+access and backups. Never reuse the DSM password for the share.
 
 | Secret | How it is supplied |
 |---|---|
@@ -41,26 +38,31 @@ flowchart LR
 
 `secrets/` and `.env` are ignored by git. Only `secrets/.gitkeep` is tracked.
 
-> [!IMPORTANT]
-> The password and the session id never appear in logs. The login request sends the
-> credentials in the POST body, not in the query string, because a query string ends up in
-> connection-error messages and in the DSM access log.
-
-A live smoke test caught this early. Tests in `tests/test_synology_client.py` and
-`tests/test_config.py` guard against a regression.
+Drive login sends credentials in the POST body. Keep passwords and session IDs
+out of URLs, logs and support tickets.
 
 ## Two-factor authentication
 
-`prt01` is a machine account used only by this service. If DSM enforces two-factor
-authentication for all users, exclude that account instead of trying to feed it a rotating
-code: Control Panel, User, the account, "Allowed to skip 2-factor authentication".
+The uploader needs a dedicated DSM account for unattended access.
+A fixed `SYNOLOGY_OTP_CODE` expires and only helps with a manual check.
+Confirm the account can sign in under your DSM policy before deployment.
 
-The service accepts a fixed `SYNOLOGY_OTP_CODE`, but a one-time code expires, so it cannot
-work for ongoing use. The shipped compose file does not pass it on from `.env`. You can
-give it to a one-off command, for example
-`docker compose exec -e SYNOLOGY_OTP_CODE=123456 drive-uploader python3 -m scanner_drive_bridge.test_connection`.
+<details>
+<summary>Use a current code for a one-time check</summary>
+
+With `SYNOLOGY_OTP_CODE` already exported in your shell, run the following
+command and remove the variable afterwards.
+
+```bash
+docker compose exec -e SYNOLOGY_OTP_CODE drive-uploader python3 -m scanner_drive_bridge.test_connection
+unset SYNOLOGY_OTP_CODE
+```
+
+</details>
 
 ## TLS to the NAS
+
+The development build enforces the checks below. For the released image, keep verification enabled.
 
 Use the final HTTPS origin in `SYNOLOGY_HOST`, with an optional port and no
 credentials, path, query or fragment. Redirects are rejected. The certificate
@@ -116,17 +118,17 @@ flags CI uses, and it needs no account:
 trivy image --severity CRITICAL,HIGH --ignore-unfixed ghcr.io/solarssk/drive-scanner-bridge:0.1.7
 ```
 
-A clean scan is a snapshot, not a guarantee. New CVEs are published against released
-packages, and the distroless image carries the system libraries Python links against
-(glibc, libssl, libsqlite3, zlib and others). A scan also lists Debian findings that have
-no fix yet. The gates below ignore those (`ignore-unfixed`), because nothing in this
-repository can fix them.
+Results change as new vulnerabilities and fixes appear. The checks below
+filter out findings with no published fix.
 
 | Where | What it checks | Effect |
 |---|---|---|
 | `ci.yml`, job `build-image` | CRITICAL findings that have a fix | Fails the pull request. |
 | `weekly-image-scan.yml` | CRITICAL and HIGH findings that have a fix, weekly | Does not block merges. |
 | `release-image.yml` | CRITICAL and HIGH findings that have a fix, for `amd64` and `arm64` separately | Stops the publish. The image is scanned **before** it is pushed. |
+
+<details>
+<summary>Why the thresholds differ and why the base image changed</summary>
 
 Pull requests are gated only on CRITICAL because HIGH findings in operating system
 packages often trail Google's own distroless rebuilds by days. Gating every pull request
@@ -135,6 +137,8 @@ on them would block unrelated work for something no code change here can fix.
 The base moved from `python3-debian12` to `python3-debian13` in 0.1.1. The debian12 image
 had not picked up Debian's fixes for weeks (25 fixable HIGH findings, red in the weekly
 scan from 2026-09-14). The debian13 image had no fixable CRITICAL or HIGH findings.
+
+</details>
 
 ## Supply chain
 
@@ -166,3 +170,7 @@ trivy sbom --severity CRITICAL,HIGH sbom-linux-amd64.cdx.json
 > The SBOMs are attached right after the image is published. If that step could not run
 > (for example when a release is repeated after the image already exists), the release run
 > shows a warning and the image is still fine.
+
+---
+
+[All guides](README.md) · [Back to top](#security)

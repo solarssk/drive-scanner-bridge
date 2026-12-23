@@ -2,11 +2,15 @@
 
 **In short:** set up Python 3.13, run three checks, and read the code layout.
 
-| Looking for | Go to |
+## Contents
+
+[Set up](#set-up) · [Checks](#run-the-checks) · [Code](#code-layout) · [Tests](#what-the-tests-cover) · [Dependencies](#dependencies) · [Build](#build-the-image-locally)
+
+| Working on | Start with |
 |---|---|
-| Issue, PR and branch rules | [CONTRIBUTING.md](../CONTRIBUTING.md), [maintenance.md](maintenance.md) |
-| How to publish a release | [releasing.md](releasing.md) |
-| Rules for AI coding agents | [AGENTS.md](../AGENTS.md), [uploader/AGENTS.md](../uploader/AGENTS.md) |
+| Documentation | `python3 scripts/check_docs.py` at the repository root |
+| Service code | [Python setup](#set-up) and [uploader rules](../uploader/AGENTS.md) |
+| Automation | [Workflow map](../.github/workflows/README.md) and [release guide](releasing.md) |
 
 ## Set up
 
@@ -32,26 +36,17 @@ CI runs these three commands in `uploader/`. Run them before you open a pull req
 .venv/bin/pytest -q
 ```
 
-`ruff` also covers `scripts/`, which holds the release-notes script. The test run
-produces a coverage report that Codecov and SonarCloud read.
+`ruff` also checks the [repository scripts](../scripts/README.md). CI collects coverage for Codecov and SonarCloud.
 
 ## Code layout
 
-| Path | Purpose |
-|---|---|
-| `uploader/scanner_drive_bridge/main.py` | Entry point (`python -m scanner_drive_bridge.main [healthcheck]`) and health check. |
-| `uploader/scanner_drive_bridge/worker.py` | The main loop, upload, retry and crash recovery. |
-| `uploader/scanner_drive_bridge/scanner.py` | `StabilityTracker`: decides when a file is complete. |
-| `uploader/scanner_drive_bridge/state.py` | The SQLite ledger keyed by content hash. |
-| `uploader/scanner_drive_bridge/synology.py` | The Synology Drive API client. |
-| `uploader/scanner_drive_bridge/config.py` | Settings from environment variables. |
-| `uploader/scanner_drive_bridge/test_connection.py` | The connectivity check used in [deployment.md](deployment.md#check-that-it-works). |
-| `uploader/tests/` | Unit tests. |
-| `scripts/format_release_notes.py` | Builds GitHub Release notes from the CHANGELOG. |
+Use the [module map](../uploader/README.md#layout) to find the code for each stage.
+The tests live in [uploader/tests](../uploader/tests). Release notes come from
+[format_release_notes.py](../scripts/README.md#format_release_notespy).
 
 ## What the tests cover
 
-The Synology API is mocked completely, so the tests make no network calls. They cover:
+Unit tests use a simulated Synology API. Separate CI checks exercise the scanner on an isolated network. Unit tests cover the following cases.
 
 - file stabilization, including that the settle time is real elapsed time, independent of
   the polling rate
@@ -74,8 +69,12 @@ checks work, is described in [maintenance.md](maintenance.md#python-dependencies
 ## Build the image locally
 
 ```bash
-docker build -t ghcr.io/solarssk/drive-scanner-bridge:0.1.7 ./uploader
+docker build -t scanner-drive-bridge-uploader:local ./uploader
 ```
 
-Use the same name as the `image:` line in `docker-compose.yml` so that Compose uses your
-build.
+Run this from the repository root. Set the uploader image in a test copy of Compose
+to `scanner-drive-bridge-uploader:local`. Keep the published tag for the release image.
+
+---
+
+[All guides](README.md) · [Back to top](#development)

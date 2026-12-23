@@ -1,22 +1,31 @@
 # Troubleshooting
 
-**In short:** find your symptom, read the cause, apply the fix. Start with the log:
-`docker compose logs drive-uploader`. For more detail set `LOG_LEVEL=DEBUG`.
+**In short:** check the scanner and uploader logs for the same time window before retrying.
+
+## Contents
+
+[Missing scan](#a-scan-did-not-arrive-in-synology-drive) · [Error messages](#symptoms) · [Health check](#the-health-check-reports-unhealthy)
 
 ## A scan did not arrive in Synology Drive
 
-```mermaid
-flowchart TD
-    A["Scan is missing in Drive"] --> B{"Is the file in /incoming?"}
-    B -- "no" --> C["Scanner or Samba problem:<br/>check the smb1-printer logs"]
-    B -- "yes" --> D{"Log says<br/>waiting for file stabilization?"}
-    D -- "yes" --> E["Normal: wait for the settle time"]
-    D -- "no" --> F{"Log says upload failed or<br/>permanent upload failure?"}
-    F -- "yes" --> G["Use the login, Team Folder<br/>and network entries below"]
-    F -- "no" --> H{"Is the container healthy?"}
-    H -- "no" --> I["See: the health check reports unhealthy"]
-    H -- "yes" --> J["Set LOG_LEVEL=DEBUG<br/>and read the log"]
+Run these commands from the Compose project directory. In Portainer, open
+**Containers → Logs** for `smb1-printer` and `drive-uploader`.
+
+```bash
+docker compose ps
+docker compose logs --since 15m smb1 drive-uploader
 ```
+
+| What you find | What to do next |
+|---|---|
+| No sign of a scanner connection | Check the [server, share and username](deployment.md#send-your-first-scan). |
+| The file is still changing | Let the scan finish. For interrupted transfers, [review the timing](configuration.md#detecting-new-files). |
+| Login or upload failed | Match the error in [Symptoms](#symptoms). Keep the original file. |
+| Upload confirmed | Check the selected Team Folder, date prefix and any renamed copy. |
+| Delivery is uncertain | [Verify the existing copy](architecture.md#resolve-an-unverified-upload) before retrying. |
+
+An empty inbox can also mean the upload succeeded and the local copy was removed.
+Do not reset the upload history to force a retry.
 
 ## Symptoms
 
@@ -65,9 +74,9 @@ from scanner_drive_bridge.main import run_healthcheck; run_healthcheck()
 **Cause.** The uploader is intentionally not on `smb1_network`. It reaches the DSM port
 over the default Docker bridge network, and some network setups do not allow that.
 
-**Fix.** Add the uploader to `smb1_network` as well: add a `networks:` entry with
-`smb1_network` to the `drive-uploader` service in `docker-compose.yml`. Do not switch to
-host networking.
+**Fix.** Check the configured DSM hostname, port and outbound route from the
+Docker bridge. Allow the uploader to reach the DSM HTTPS port. Keep the scanner
+network isolated. Repeat the [connection check](deployment.md#check-that-it-works).
 
 ## Login works in the browser but the service reports error_code 103
 
@@ -81,16 +90,9 @@ version. What has been verified is in
 
 ## Login fails over plain HTTP or through a proxy
 
-**Cause.** The login sends the credentials in the POST body, not in the query string. A
-proxy that strips POST bodies, or a DSM or Drive Server build that rejects a POST login,
-makes the login fail.
-
-**Fix.** Use HTTPS to the NAS directly.
-
-> [!CAUTION]
-> As a last resort, `SynologyDriveClient.login()` can be changed back to send `params=`.
-> That puts the password into the query string, and from there into connection-error
-> messages and the DSM access log. Do it only if there is no other way.
+Use the direct [HTTPS address of the NAS](security.md#tls-to-the-nas).
+Check the certificate name and CA file. Keep credentials in the POST body.
+Query strings can appear in error messages and access logs.
 
 ## Uploads fail with "destination team folder was not found"
 
@@ -109,6 +111,7 @@ keys of the raw response at `DEBUG` level. It never logs file contents or secret
 
 ## The health check reports unhealthy
 
+Messages depend on the image version. Receiver alerts apply only to builds running the embedded listener.
 The check reports the first active problem. Run it again after each fix.
 An idle scanner is healthy if the worker keeps polling and storage accepts writes.
 
@@ -134,3 +137,7 @@ docker compose exec drive-uploader python3 -c "print(open('/data/heartbeat.json'
 ```
 
 The image has no `cat`, which is why the command uses Python.
+
+---
+
+[All guides](README.md) · [Back to top](#troubleshooting)

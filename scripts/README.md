@@ -2,14 +2,23 @@
 
 **In short:** helper scripts for the repository itself, not part of the service or the image.
 
-| Script | Used by | Purpose |
-|---|---|---|
-| `format_release_notes.py` | `.github/workflows/release.yml` | Builds the GitHub Release notes for a version from its CHANGELOG section |
-| `check_pr_docs_impact.py` | `.github/workflows/docs-impact.yml` | Checks the "Documentation impact" choice in a PR description against the files the PR changes |
-| `check_packaged_receiver.sh`, `check_packaged_receiver.py` | Linux CI only | Exercise both SMB ports and verify both Drive requests inside the non-root image on an internal Docker network. |
-| `check_packaged_connection.py` | CI only | Runs the installed connection check in the image with an in-memory destination and networking disabled. |
-| `check_smbclient.py` | CI only | Uploads a binary fixture on two ephemeral loopback ports. Samba supplies the SMB messages. A relay supplies the NetBIOS session request. |
-| `check_docs.py` | the unit-test job (`uploader/tests/test_docs.py`), or by hand | Checks links, anchors, code and Mermaid blocks, style, file names, folder READMEs and the settings table |
+## Local commands
+
+| Task | Script |
+|---|---|
+| Check Markdown, anchors and documented settings | [check_docs.py](#check_docspy) |
+| Preview a release from the changelog | [format_release_notes.py](#format_release_notespy) |
+| Understand the PR documentation check | [check_pr_docs_impact.py](#check_pr_docs_impactpy) |
+
+## Isolated CI checks
+
+| Test | What it verifies |
+|---|---|
+| [Packaged receiver](check_packaged_receiver.sh) and [Python harness](check_packaged_receiver.py) | Both SMB ports and simulated Drive uploads in the non-root image |
+| [Connection check](check_packaged_connection.py) | Installed command with networking disabled |
+| [SMB client](check_smbclient.py) | Binary uploads on loopback with a NetBIOS session adapter |
+
+See the [workflow jobs](../.github/workflows/README.md#the-jobs-in-ciyml) for the execution order.
 
 ## format_release_notes.py
 

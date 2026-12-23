@@ -2,8 +2,9 @@
 
 @AGENTS.md
 
-The shared rules, commands and conventions are in `AGENTS.md`. Read that first. The rules
-below are specific to Claude Code.
+Read [shared instructions](AGENTS.md) first. The sections below apply to Claude Code.
+
+[Working style](#working-style) · [Correct stale instructions](#compounding)
 
 ## Working style
 

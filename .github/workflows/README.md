@@ -6,16 +6,19 @@ workflows are in [AGENTS.md](../AGENTS.md).
 
 ## Overview
 
-| Workflow | Runs on | Purpose | Blocks a merge? |
-|---|---|---|---|
-| [`ci.yml`](ci.yml) | push to `main`, pull requests, manual | Unit tests, lint, types, image build with a CRITICAL scan, compose check, workflow lint, secret scan, Sonar and Codecov | Yes: `Unit tests`, `Build uploader image`, `Validate docker-compose.yml`. `Lint workflows` and `Secret scan` report, but are not required. |
-| [`codeql.yml`](codeql.yml) | push, pull requests, Mondays 06:30 UTC | CodeQL analysis of Python and of the workflows | No |
-| [`release-image.yml`](release-image.yml) | pull requests that change the Dockerfile, the lock, `pyproject.toml` or the workflow (dry run); dispatch from `release.yml`; manual | Builds both platforms, scans each, writes a CycloneDX SBOM each, pushes to ghcr.io only when publishing | No |
-| [`release.yml`](release.yml) | push to `main`, manual (from `main` only) | Tag, GitHub Release, image, milestone | Not applicable |
-| [`weekly-image-scan.yml`](weekly-image-scan.yml) | Mondays 06:00 UTC, manual | Full CRITICAL and HIGH scan of the image | No |
-| [`docs-impact.yml`](docs-impact.yml) | pull requests (also when the description is edited) | Checks the PR's "Documentation impact" choice against its diff | No |
-| [`verify-standard.yml`](verify-standard.yml) | pull requests, push to `main` | Runs the playbook's `verify-tier` against this repository, pinned to a playbook release | No |
-| [`scorecard.yml`](scorecard.yml) | push to `main`, Wednesdays 04:00 UTC, branch-protection changes | OpenSSF Scorecard, report-only, publishes the result for the badge | No |
+Three checks block a merge. See [required checks](../../docs/maintenance.md#required-status-checks)
+before changing job names.
+
+| When | Workflow | Result |
+|---|---|---|
+| PR, main or manual | [CI](ci.yml) | [Build, tests and reports](#the-jobs-in-ciyml) |
+| PR or description edit | [Docs impact](docs-impact.yml) | Compare declaration with changed files |
+| PR or main | [Verify standard](verify-standard.yml) | Check the playbook tier |
+| Push, PR or Monday 06:30 UTC | [CodeQL](codeql.yml) | Analyze Python and workflows |
+| Image inputs change, release or manual run | [Publish image](release-image.yml) | Dry run on PRs. Build, scan and produce an SBOM per platform. |
+| Main or manual from main | [Release](release.yml) | Tag, notes, image and milestone |
+| Monday 06:00 UTC or manual | [Weekly scan](weekly-image-scan.yml) | Check the published image |
+| Main, protection change or Wednesday 04:00 UTC | [Scorecard](scorecard.yml) | Publish the repository score |
 
 Dependabot is configured in [`../dependabot.yml`](../dependabot.yml): pip, github-actions
 and docker, weekly and grouped.
@@ -23,7 +26,7 @@ and docker, weekly and grouped.
 ## How they connect
 
 ```mermaid
-flowchart LR
+flowchart TD
     PR["Pull request"] --> CI["ci.yml"]
     PR --> CQ["codeql.yml"]
     PR -. "image inputs changed" .-> DRY["release-image.yml<br/>dry run"]
@@ -43,7 +46,7 @@ flowchart LR
 | `test` (`Unit tests`) | Installs the hash-locked dev tools, then ruff, mypy, pytest with coverage, `pip-audit`, and a lock-consistency check |
 | `sonar` (`Sonar`) | Checks token presence, runs SonarQube Cloud and waits for the quality gate. |
 | `codecov` (`Codecov`) | Uploads coverage and test results independently. Either upload can fail the job. |
-| `build-image` (`Build uploader image`) | Builds the image and runs Trivy, failing on CRITICAL findings that have a fix |
-| `compose-lint` (`Validate docker-compose.yml`) | Renders the compose file with placeholder values |
+| `build-image` (`Build uploader image`) | Tests the packaged client, IP handoff and receiver. Trivy blocks fixable CRITICAL findings. |
+| `compose-lint` (`Validate docker-compose.yml`) | Renders both layouts and checks the isolated service configuration |
 | `lint-workflows` (`Lint workflows (actionlint, zizmor)`) | `actionlint` for correctness (with `shellcheck`), `zizmor` for safety. Both are pinned; `actionlint` is checksum-verified. |
 | `secret-scan` (`Secret scan (gitleaks)`) | `gitleaks`, scoped to the commits the run introduces, checksum-verified |
