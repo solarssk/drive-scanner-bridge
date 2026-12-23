@@ -6,6 +6,7 @@
 |---|---|---|
 | `format_release_notes.py` | `.github/workflows/release.yml` | Builds the GitHub Release notes for a version from its CHANGELOG section |
 | `check_pr_docs_impact.py` | `.github/workflows/docs-impact.yml` | Checks the "Documentation impact" choice in a PR description against the files the PR changes |
+| `check_packaged_connection.py` | CI only | Runs the installed connection check in the image with an in-memory destination and networking disabled. |
 | `check_smbclient.py` | CI only | Uploads a binary fixture on two ephemeral loopback ports. Samba supplies the SMB messages. A relay supplies the NetBIOS session request. |
 | `check_docs.py` | the unit-test job (`uploader/tests/test_docs.py`), or by hand | Checks links, anchors, code and Mermaid blocks, style, file names, folder READMEs and the settings table |
 

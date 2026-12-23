@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from scanner_drive_bridge import test_connection
 from scanner_drive_bridge.config import ConfigError
 from scanner_drive_bridge.synology import SynologyAPIError, SynologyDriveClient, UploadRejected, _extract_items
 
@@ -27,6 +28,11 @@ class FakeSession:
     def __init__(self, responses):
         self._responses = list(responses)
         self.calls = []
+        self.cookies = {}
+        self.closed = False
+
+    def close(self):
+        self.closed = True
 
     def get(self, url, params=None, timeout=None, verify=None, allow_redirects=True):
         assert allow_redirects is False
@@ -208,7 +214,7 @@ def test_delete_path_looks_up_file_id_then_deletes():
         ]
     )
 
-    client.delete_path("/team-folders/printer/test.txt")
+    client.delete_path("/team-folders/printer/test.txt", expected_id="999")
 
     delete_call = session.calls[-1]
     assert delete_call["data"]["files"] == '["999"]'
@@ -224,7 +230,7 @@ def test_delete_path_raises_when_not_found():
     )
 
     try:
-        client.delete_path("/team-folders/printer/missing.txt")
+        client.delete_path("/team-folders/printer/missing.txt", expected_id="999")
         raise AssertionError("expected SynologyAPIError")
     except SynologyAPIError:
         pass
@@ -269,8 +275,10 @@ def test_extract_items_handles_multiple_shapes():
     assert _extract_items({"items": [1, 2]}) == [1, 2]
     assert _extract_items([1, 2]) == [1, 2]
     assert _extract_items({"list": [1]}) == [1]
-    assert _extract_items({"unknown": 123}) == []
-    assert _extract_items(None) == []
+    with pytest.raises(SynologyAPIError):
+        _extract_items({"unknown": 123})
+    with pytest.raises(SynologyAPIError):
+        _extract_items(None)
 
 
 def test_drive_404_discovery_selects_advertised_versions():
@@ -313,3 +321,106 @@ def test_bad_login_prevents_upload():
     with pytest.raises(UploadRejected):
         client.upload_file(data, "page.pdf", "/dest")
     assert session.calls[-1]["params"]["method"] == "login"
+
+
+def test_read_renews_once_and_closes_session(caplog):
+    caplog.set_level(logging.DEBUG)
+    client, session = make_client([
+        _discovery_response(), _login_response("first-marker"), _error_response(119),
+        _login_response("second-marker"), FakeResponse({"success": True, "data": [{"name": "sample"}]}),
+        _error_response(106),
+    ], otp_code="otp-marker")
+    session.cookies["session"] = "expired"
+    assert client.list_folder("/sample") == [{"name": "sample"}]
+    assert not session.cookies
+    client.close()
+    assert session.closed
+    assert not client.authenticated
+    assert session.calls[2]["data"]["_sid"] == "first-marker"
+    assert session.calls[4]["data"]["_sid"] == "second-marker"
+    assert session.calls[5]["data"]["_sid"] == "second-marker"
+    for call in session.calls:
+        for marker in ("first-marker", "second-marker", "otp-marker", "super-secret-pw", "prt01"):
+            assert marker not in str(call["params"])
+            assert marker not in call["url"]
+            assert marker not in caplog.text
+
+
+def test_repeated_rejection_stops_after_one_renewal():
+    client, session = make_client([
+        _discovery_response(), _login_response(), _error_response(106), _login_response(), _error_response(106),
+    ])
+    with pytest.raises(SynologyAPIError):
+        client.list_team_folders()
+    client.close()
+    assert len(session.calls) == 5
+    assert not client.authenticated
+
+
+@pytest.mark.parametrize("response", [
+    FakeResponse({}, 503), _error_response("private-marker"), _error_response(409),
+])
+def test_read_errors_do_not_trigger_login(response):
+    client, session = make_client([_discovery_response(), _login_response(), response])
+    with pytest.raises(SynologyAPIError) as error:
+        client.list_folder("/test")
+    assert "private-marker" not in str(error.value)
+    assert len(session.calls) == 3
+
+
+def test_cleanup_refuses_replaced_file():
+    listing = FakeResponse({"success": True, "data": [{"name": "test.txt", "file_id": "replacement"}]})
+    client, session = make_client([_discovery_response(), _login_response(), listing])
+    with pytest.raises(SynologyAPIError):
+        client.delete_path("/test.txt", expected_id="original")
+    assert session.calls[-1]["params"]["method"] == "list"
+
+
+def test_connection_configuration_error(monkeypatch, capsys):
+    monkeypatch.delenv("SYNOLOGY_HOST", raising=False)
+    assert test_connection.main() == 1
+    assert "invalid configuration" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("upload", [False, True])
+def test_connection_command(make_config, monkeypatch, capsys, upload):
+    config = make_config()
+    monkeypatch.setattr(test_connection.Config, "from_env", lambda: config)
+    monkeypatch.setenv("SCANNER_BRIDGE_TEST_UPLOAD", str(upload))
+    listing = FakeResponse({"success": True, "data": []})
+    responses = [_discovery_response(), _login_response(), listing, listing]
+    if upload:
+        responses.append(FakeResponse({"success": True, "data": {"name": "private-marker"}}))
+    session = FakeSession([*responses, listing])
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    assert test_connection.main() == int(upload)
+    assert session.closed
+    assert "private-marker" not in capsys.readouterr().out
+    assert session.calls[-1]["params"]["method"] == "logout"
+
+
+def test_connection_successful_cleanup(monkeypatch):
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.upload_file.side_effect = lambda *args, **kw: {"name": kw["filename"], "file_id": "probe"}
+    test_connection._probe(client, "/test")
+    name = client.upload_file.call_args.kwargs["filename"]
+    client.delete_path.assert_called_once_with(f"/test/{name}", expected_id="probe")
+
+
+def test_malformed_listing_fails():
+    client, _ = make_client([_discovery_response(), _login_response(), FakeResponse({"success": True, "data": [None]})])
+    with pytest.raises(SynologyAPIError, match="invalid folder entry"):
+        client.list_team_folders()
+
+
+def test_non_json_read_error_omits_response_details():
+    class InvalidResponse(FakeResponse):
+        def json(self):
+            raise ValueError("private-marker")
+
+    client, _ = make_client([_discovery_response(), _login_response(), InvalidResponse(None)])
+    with pytest.raises(SynologyAPIError, match="non-JSON") as error:
+        client.list_team_folders()
+    assert "private-marker" not in str(error.value)

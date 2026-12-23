@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import time
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -63,11 +64,9 @@ class Worker:
             self._client.login()
             self.last_auth_success_at = self._clock()
             logger.info("authenticated to Synology Drive")
-        except Exception as exc:  # noqa: BLE001 - must not crash-loop at startup
-            self.last_error = str(exc)
-            logger.warning(
-                "initial authentication failed, will keep retrying during normal operation: %s", exc
-            )
+        except Exception:
+            self.last_error = "initial authentication failed"
+            logger.warning("initial authentication failed, will retry")
         try:
             recover_cleanup(self._config.incoming_dir)
         except OSError:
@@ -79,8 +78,8 @@ class Worker:
     def _verify_destination(self) -> None:
         try:
             folders = self._client.list_team_folders()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("could not verify destination team folder at startup (will proceed anyway): %s", exc)
+        except Exception:
+            logger.warning("could not verify destination team folder at startup")
             return
         name = self._config.synology_destination.rstrip("/").split("/")[-1]
         if any(folder.get("name") == name for folder in folders):
@@ -126,14 +125,15 @@ class Worker:
     # -- main loop -----------------------------------------------------------
 
     def run_forever(self) -> None:
-        self.startup()
-        while not self._stop:
-            self._loop_once()
+        with closing(self._client):
+            self.startup()
+            while not self._stop:
+                self._loop_once()
+                self._write_heartbeat()
+                if not self._stop:
+                    self._sleep(self._config.scan_interval_seconds)
             self._write_heartbeat()
-            if not self._stop:
-                self._sleep(self._config.scan_interval_seconds)
-        self._write_heartbeat()
-        logger.info("worker stopped cleanly")
+            logger.info("worker stopped cleanly")
 
     def _loop_once(self) -> None:
         try:
@@ -353,9 +353,7 @@ class Worker:
         uploaded_file_id = result.get("file_id")
         self._state.mark_uploaded(record.sha256, uploaded_name, uploaded_file_id, self._clock())
         self.last_upload_at = self._clock()
-        logger.info(
-            "upload successful file=%s uploaded_as=%s file_id=%s", path.name, uploaded_name, uploaded_file_id
-        )
+        logger.info("upload successful file=%s", path.name)
         if self._config.delete_after_upload:
             if self._safe_remove(path, record.sha256):
                 logger.info("removed local file %s", path.name)
@@ -366,24 +364,24 @@ class Worker:
         failure_count = record.retry_failures + 1
         backoff = self._config.retry_backoff_seconds
         delay = backoff[min(failure_count - 1, len(backoff) - 1)]
-        self.last_error = str(exc)
+        self.last_error = "upload rejected" if isinstance(exc, UploadRejected) else "local file unavailable"
 
         if failure_count == len(backoff) + 1:
             logger.error(
                 "permanent upload failure file=%s after %d failures, will keep retrying every %ss error=%s",
-                record.original_name, failure_count, delay, exc,
+                record.original_name, failure_count, delay, self.last_error,
             )
         elif failure_count > len(backoff) + 1:
             logger.error(
                 "upload still failing file=%s attempt=%d retry_in=%ss error=%s",
-                record.original_name, failure_count, delay, exc,
+                record.original_name, failure_count, delay, self.last_error,
             )
         else:
             logger.warning(
                 "upload failed attempt=%d retry_in=%ss file=%s error=%s",
-                failure_count, delay, record.original_name, exc,
+                failure_count, delay, record.original_name, self.last_error,
             )
-        self._state.schedule_retry(record.sha256, delay, str(exc), self._clock())
+        self._state.schedule_retry(record.sha256, delay, self.last_error, self._clock())
 
     def _safe_remove(self, path: Path, expected_digest: str) -> bool:
         try:

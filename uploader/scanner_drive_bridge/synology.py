@@ -14,6 +14,7 @@ version-mismatch errors like the wrapper's open, unresolved "error_code
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, BinaryIO, Optional
 
@@ -49,8 +50,6 @@ class UploadRejected(SynologyAPIError):
 
 
 def _extract_items(data: Any) -> list[dict]:
-    if data is None:
-        return []
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -58,13 +57,7 @@ def _extract_items(data: Any) -> list[dict]:
             value = data.get(key)
             if isinstance(value, list):
                 return value
-    return []
-
-
-def _shape_of(data: Any) -> Any:
-    if isinstance(data, dict):
-        return list(data.keys())
-    return type(data).__name__
+    raise SynologyAPIError("invalid folder listing")
 
 
 class TransportError(SynologyAPIError):
@@ -122,8 +115,8 @@ class SynologyDriveClient:
         query: dict = {"api": api, "version": version, "method": method}
         if params:
             query.update(params)
-        if self._sid is not None:
-            query["_sid"] = self._sid
+        if self._sid is not None and (auth_required or method == "logout"):
+            data = {**(data or {}), "_sid": self._sid}
 
         url = f"{self._host}/webapi/{cgi}"
         try:
@@ -145,13 +138,13 @@ class SynologyDriveClient:
             raise TransportError("configure the final HTTPS endpoint directly")
         try:
             resp.raise_for_status()
-        except requests.HTTPError as exc:
-            raise SynologyAPIError(f"HTTP {resp.status_code} calling {api}.{method}") from exc
+        except requests.HTTPError:
+            raise SynologyAPIError(f"HTTP {resp.status_code} calling {api}.{method}") from None
 
         try:
             payload = resp.json()
-        except ValueError as exc:
-            raise SynologyAPIError(f"non-JSON response calling {api}.{method}") from exc
+        except ValueError:
+            raise SynologyAPIError(f"non-JSON response calling {api}.{method}") from None
 
         return self._response_data(payload, api, method)
 
@@ -161,11 +154,13 @@ class SynologyDriveClient:
         if not payload["success"]:
             error = payload.get("error") or {}
             code = error.get("code") if isinstance(error, dict) else None
-            if isinstance(code, int) and code in _AUTH_ERROR_CODES:
-                self._sid = None
+            if not isinstance(code, int):
+                raise SynologyAPIError("invalid error response")
+            if code in _AUTH_ERROR_CODES:
+                self._clear_session()
                 if method == "upload":
                     raise UploadRejected("upload authentication rejected", code=code)
-            raise SynologyAPIError(f"{api}.{method} failed with error code {code}", code=code)
+            raise SynologyAPIError(f"{api}.{method} failed", code=code)
 
         if payload.get("error"):
             raise SynologyAPIError("contradictory response envelope")
@@ -187,8 +182,9 @@ class SynologyDriveClient:
             return
         for api_name in _DEFAULT_API_VERSIONS:
             info = data.get(api_name)
-            if isinstance(info, dict) and "maxVersion" in info:
-                self._api_versions[api_name] = int(info["maxVersion"])
+            version = info.get("maxVersion") if isinstance(info, dict) else None
+            if isinstance(version, int) and 0 < version < 1000:
+                self._api_versions[api_name] = version
         logger.info("discovered Synology API versions: %s", self._api_versions)
 
     def login(self) -> None:
@@ -214,41 +210,54 @@ class SynologyDriveClient:
         if not isinstance(data, dict) or not isinstance(data.get("sid"), str) or not data["sid"].strip():
             raise SynologyAPIError("missing session ID")
         self._sid = data["sid"]
-        logger.info("authenticated to Synology DSM as %s", self._username)
+        logger.info("authenticated to Synology DSM")
+
+    def _clear_session(self) -> None:
+        self._sid = None
+        self._session.cookies.clear()
+
+    def close(self) -> None:
+        try:
+            self.logout()
+        finally:
+            self._session.close()
 
     def logout(self) -> None:
         if self._sid is None:
             return
         try:
             self._call(
-                "GET", "auth.cgi", _API_AUTH, self._version_for(_API_AUTH), "logout",
-                params={"session": _AUTH_SESSION_NAME}, auth_required=False,
+                "POST", "auth.cgi", _API_AUTH, self._version_for(_API_AUTH), "logout",
+                data={"session": _AUTH_SESSION_NAME}, auth_required=False,
             )
         except SynologyAPIError as exc:
             logger.warning("logout call failed, ignoring: %s", exc)
         finally:
-            self._sid = None
+            self._clear_session()
+
+    def _list(self, api: str, fields: dict) -> list[dict]:
+        if not self.authenticated:
+            self.login()
+        try:
+            return self._list_once(api, fields)
+        except SynologyAPIError as exc:
+            if exc.code not in _AUTH_ERROR_CODES:
+                raise
+        self.login()
+        return self._list_once(api, fields)
+
+    def _list_once(self, api: str, fields: dict) -> list[dict]:
+        data = self._call("POST", _CGI_ENTRY, api, self._version_for(api), "list", data=fields)
+        items = _extract_items(data)
+        if any(not isinstance(item, dict) for item in items):
+            raise SynologyAPIError("invalid folder entry")
+        return items
 
     def list_team_folders(self) -> list[dict]:
-        data = self._call(
-            "GET", _CGI_ENTRY, _API_TEAM_FOLDERS,
-            self._version_for(_API_TEAM_FOLDERS), "list",
-        )
-        items = _extract_items(data)
-        if not items and data:
-            logger.debug("unexpected TeamFolders.list response shape: keys=%s", _shape_of(data))
-        return items
+        return self._list(_API_TEAM_FOLDERS, {})
 
     def list_folder(self, path: str) -> list[dict]:
-        data = self._call(
-            "GET", _CGI_ENTRY, _API_FILES,
-            self._version_for(_API_FILES), "list",
-            params={"path": path, "offset": 0, "limit": 1000},
-        )
-        items = _extract_items(data)
-        if not items and data:
-            logger.debug("unexpected Files.list response shape: keys=%s", _shape_of(data))
-        return items
+        return self._list(_API_FILES, {"path": path, "offset": 0, "limit": 1000})
 
     def upload_file(
         self,
@@ -279,15 +288,15 @@ class SynologyDriveClient:
         )
         return data if isinstance(data, dict) else {}
 
-    def delete_path(self, path: str) -> None:
+    def delete_path(self, path: str, *, expected_id: str) -> None:
         parent, _, name = path.rpartition("/")
         parent = parent or "/"
         items = self.list_folder(parent)
         match = next((item for item in items if item.get("name") == name), None)
-        if match is None or "file_id" not in match:
-            raise SynologyAPIError(f"could not find file_id for {path!r} to delete it")
+        if match is None or not expected_id.strip() or match.get("file_id") != expected_id:
+            raise SynologyAPIError("could not verify test file identity")
         self._call(
             "POST", _CGI_ENTRY, _API_FILES,
             self._version_for(_API_FILES), "delete",
-            data={"files": f'["{match["file_id"]}"]', "permanent": "true"},
+            data={"files": json.dumps([expected_id]), "permanent": "true"},
         )

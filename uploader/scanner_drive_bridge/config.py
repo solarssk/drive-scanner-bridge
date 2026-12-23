@@ -205,7 +205,7 @@ class Config:
         return (
             "Config("
             f"synology_host={self.synology_host!r}, "
-            f"synology_username={self.synology_username!r}, "
+            "synology_username=<redacted>, "
             "synology_password=<redacted>, "
             f"synology_destination={self.synology_destination!r}, "
             f"synology_verify_tls={self.synology_verify_tls!r}, "

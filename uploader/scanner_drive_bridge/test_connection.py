@@ -12,74 +12,56 @@ from __future__ import annotations
 
 import os
 import sys
-import time
+from contextlib import closing
 from io import BytesIO
+from uuid import uuid4
 
 from .config import Config, ConfigError
 from .synology import SynologyAPIError, SynologyDriveClient
 
 
+def _probe(client: SynologyDriveClient, destination: str) -> None:
+    name = f"scanner-drive-bridge-test-{uuid4().hex}.txt"
+    result = client.upload_file(
+        BytesIO(b"scanner-drive-bridge connectivity test\n"),
+        filename=name,
+        dest_folder_path=destination,
+        conflict_action="autorename",
+    )
+    file_id = result.get("file_id")
+    if result.get("name") != name or not isinstance(file_id, str) or result.get("conflict"):
+        raise SynologyAPIError("test upload unconfirmed")
+    client.delete_path(f"{destination.rstrip('/')}/{name}", expected_id=file_id)
+
+
 def main() -> int:
     try:
         config = Config.from_env()
-    except ConfigError as exc:
-        print(f"configuration error: {exc}")
+        client = SynologyDriveClient(
+            host=config.synology_host,
+            username=config.synology_username,
+            password=config.synology_password,
+            verify=config.synology_verify_tls,
+            ca_file=config.synology_ca_file,
+            otp_code=config.synology_otp_code,
+            timeout=config.http_timeout_seconds,
+        )
+    except ConfigError:
+        print("FAILED: invalid configuration")
         return 1
-
-    client = SynologyDriveClient(
-        host=config.synology_host,
-        username=config.synology_username,
-        password=config.synology_password,
-        verify=config.synology_verify_tls,
-        ca_file=config.synology_ca_file,
-        otp_code=config.synology_otp_code,
-        timeout=config.http_timeout_seconds,
-    )
 
     try:
-        print("1. authenticating...")
-        client.login()
-        print("   OK")
-
-        print("2. listing team folders...")
-        folders = client.list_team_folders()
-        names = [f.get("name") for f in folders]
-        print(f"   found: {names}")
-
-        target_name = config.synology_destination.rstrip("/").split("/")[-1]
-        if target_name not in names:
-            print(f"   WARNING: '{target_name}' not found among team folders")
-
-        print(f"3. listing destination folder {config.synology_destination}...")
-        items = client.list_folder(config.synology_destination)
-        print(f"   OK ({len(items)} entries)")
-
-        if os.environ.get("SCANNER_BRIDGE_TEST_UPLOAD", "false").strip().lower() == "true":
-            test_name = f".scanner-drive-bridge-test-{int(time.time())}.txt"
-            print(f"4. uploading tiny test file {test_name}...")
-            result = client.upload_file(
-                BytesIO(b"scanner-drive-bridge connectivity test\n"),
-                filename=test_name,
-                dest_folder_path=config.synology_destination,
-                conflict_action=config.conflict_action,
-            )
-            uploaded_name = result.get("name", test_name)
-            print(f"   OK uploaded_as={uploaded_name} file_id={result.get('file_id')}")
-
-            print("5. deleting test file...")
-            try:
-                client.delete_path(f"{config.synology_destination}/{uploaded_name}")
-                print("   OK")
-            except SynologyAPIError as exc:
-                print(f"   WARNING: could not delete test file automatically: {exc}")
-        else:
-            print("4. skipping upload test (set SCANNER_BRIDGE_TEST_UPLOAD=true to enable)")
-
-    except SynologyAPIError as exc:
-        print(f"FAILED: {exc}")
+        with closing(client):
+            client.login()
+            client.list_team_folders()
+            client.list_folder(config.synology_destination)
+            print("Destination listing succeeded")
+            if os.environ.get("SCANNER_BRIDGE_TEST_UPLOAD", "false").strip().lower() == "true":
+                print("Checking upload and cleanup")
+                _probe(client, config.synology_destination)
+    except SynologyAPIError:
+        print("FAILED: check the connection and inspect the test destination")
         return 1
-    finally:
-        client.logout()
 
     print("all checks passed")
     return 0

@@ -38,6 +38,11 @@ reviewed as a dependency. It was rejected:
 - **Credentials go in the POST body.** They are never put in the query string; see
   [security.md](security.md#secrets-and-credentials).
 
+When Drive rejects an expired session during a listing, the client signs in
+again and repeats the read once. Writes stay under the uploader's
+[recovery policy](architecture.md#what-happens-after-a-crash). On shutdown
+the worker attempts to sign out and closes the HTTP session.
+
 This paid off in practice. On a real DSM 7.4.1 with Synology Drive Server 4.0.3,
 `SYNO.API.Info` reported `SYNO.SynologyDrive.Files` at version **11**, far from the
 library's fixed `version=2`. That version's `upload` method needs a different set of
