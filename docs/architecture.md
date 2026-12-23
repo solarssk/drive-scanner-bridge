@@ -121,6 +121,22 @@ Rules 2 and 5 are always logged, for example
 `duplicate content detected ... removing local duplicate without re-upload`. They are
 never silent.
 
+### Removing a confirmed local copy
+
+The worker takes the same inbox lock as the embedded receiver and atomically
+moves the candidate into a private `.cleanup-<uuid>` directory on the inbox
+volume. It verifies SHA-256 there before deleting the private entry. A new
+scan at the public path stays untouched. This applies to immediate cleanup,
+duplicates and retention. Only the embedded receiver participates in the lock.
+External writers must finish writing before handing a file to the uploader.
+
+On a mismatch or interrupted cleanup, the worker restores the file with a
+hard link that cannot overwrite a newer scan. Startup checks these directories
+before polling. If the original name is occupied, look for
+`recovered-<uuid>` with the original extension. If both names are occupied
+or recovery fails, inspect the logged directory and preserve its contents.
+The inbox needs local filesystem support for directory locks and hard links.
+
 ### What happens after a crash
 
 Before sending, the worker commits the attempt number, destination folder, exact

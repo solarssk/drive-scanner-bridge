@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
+from .cleanup import recover_cleanup, remove_verified
 from .config import Config
 from .scanner import StabilityTracker
 from .state import FileRecord, StateStore, hash_file
@@ -67,6 +68,10 @@ class Worker:
             logger.warning(
                 "initial authentication failed, will keep retrying during normal operation: %s", exc
             )
+        try:
+            recover_cleanup(self._config.incoming_dir)
+        except OSError:
+            logger.warning("inbox unavailable during cleanup recovery")
         self._verify_destination()
         self._reconcile_in_flight()
         logger.info("startup complete, entering polling loop")
@@ -382,10 +387,9 @@ class Worker:
 
     def _safe_remove(self, path: Path, expected_digest: str) -> bool:
         try:
-            if hash_file(path)[0] != expected_digest:
+            if not remove_verified(path, expected_digest):
                 self._stability.forget(path)
                 return False
-            path.unlink()
         except OSError as exc:
             logger.warning(
                 "could not remove local file after upload (will not be re-uploaded) file=%s error=%s",
