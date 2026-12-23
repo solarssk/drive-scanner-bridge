@@ -62,7 +62,7 @@ class IncomingFileWriter:
         if self._fd < 0:
             raise ProtocolError("transfer is closed")
 
-    def write(self, offset: int, data: bytes) -> None:
+    def write(self, offset: int, data: bytes, *, through: bool = False) -> None:
         self._ensure_open()
         try:
             end = offset + len(data)
@@ -73,6 +73,8 @@ class IncomingFileWriter:
             ranges = _add_range(self._ranges, offset, end)
             if os.pwrite(self._fd, data, offset) != len(data):
                 raise OSError("incomplete scan write")
+            if through:
+                os.fsync(self._fd)
             self._ranges = ranges
         except (OSError, ProtocolError):
             self.abort()
