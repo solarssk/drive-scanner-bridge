@@ -41,7 +41,8 @@ flowchart LR
 |---|---|
 | `smbclient` (`Scanner interoperability`) | Checks both scanner transports on loopback with Samba, synthetic admission and a NetBIOS handshake adapter |
 | `test` (`Unit tests`) | Installs the hash-locked dev tools, then ruff, mypy, pytest with coverage, `pip-audit`, and a lock-consistency check |
-| `code-quality` (`Code quality (Sonar + Codecov)`) | Uploads coverage and test results to Codecov, runs the SonarCloud scan. Skips cleanly without tokens. Report-only. |
+| `sonar` (`Sonar`) | Checks token presence, runs SonarQube Cloud and waits for the quality gate. |
+| `codecov` (`Codecov`) | Uploads coverage and test results independently. Either upload can fail the job. |
 | `build-image` (`Build uploader image`) | Builds the image and runs Trivy, failing on CRITICAL findings that have a fix |
 | `compose-lint` (`Validate docker-compose.yml`) | Renders the compose file with placeholder values |
 | `lint-workflows` (`Lint workflows (actionlint, zizmor)`) | `actionlint` for correctness (with `shellcheck`), `zizmor` for safety. Both are pinned; `actionlint` is checksum-verified. |
