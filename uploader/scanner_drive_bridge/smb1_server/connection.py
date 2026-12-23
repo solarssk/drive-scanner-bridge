@@ -1,19 +1,22 @@
-"""Lifetime of a single upload owned by an established SMB connection."""
+"""File and share lifetimes after the scanner has been admitted."""
 
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 
-from .commands import CLOSE, Close, parse_file_request, write_reply
+from .commands import CLOSE, WRITE_ANDX, Close, parse_file_request, write_reply
 from .errors import ProtocolError
 from .files import IncomingFileWriter
-from .wire import Block
+from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
+from .wire import Block, Header, encode_blocks, parse_blocks
 
 
 class OpenFile:
     """Bind one writer to identifiers assigned by the server after admission."""
 
-    def __init__(self, writer: IncomingFileWriter, *, uid: int, tid: int, fid: int):
+    def __init__(self, writer: IncomingFileWriter, *, uid: int, tid: int, fid: int, through: bool = False):
         self._writer = writer
+        self._through = through
         self._owner = (uid, tid, fid)
         self.published: Path | None = None
 
@@ -35,8 +38,105 @@ class OpenFile:
             if isinstance(request, Close):
                 self.published = self._writer.close_and_promote()
                 return Block(CLOSE, b"", b"")
-            self._writer.write(request.offset, request.payload, through=request.through)
+            self._writer.write(request.offset, request.payload, through=self._through or request.through)
             return write_reply(len(request.payload))
         except (ProtocolError, OSError):
             self.abort()
             raise
+
+
+@dataclass
+class Tree:
+    tid: int
+    current: OpenFile | None = None
+
+    def abort(self) -> None:
+        if self.current is not None:
+            current, self.current = self.current, None
+            current.abort()
+
+
+class Session:
+    """One already authorized UID per connection. Never derive it from a request."""
+
+    def __init__(self, *, uid: int, share: str, inbox: Path, max_bytes: int):
+        if not 0 < uid < 0xFFFF or max_bytes <= 0 or not share or any(c in share for c in "/\\\0"):
+            raise ValueError("invalid session configuration")
+        self._uid = uid
+        self._share = share
+        self._inbox = inbox
+        self._limit = max_bytes
+        self._tree: Tree | None = None
+        self._next_id = 1
+        self._closed = False
+
+    def __enter__(self) -> "Session":
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._closed = True
+        if self._tree is not None:
+            self._tree.abort()
+            self._tree = None
+
+    def _allocate(self) -> int:
+        if self._next_id >= 0xFFFF:
+            raise ProtocolError("session identifiers exhausted")
+        value = self._next_id
+        self._next_id += 1
+        return value
+
+    def handle(self, packet: bytes) -> bytes:
+        """Return one reply. The transport must close on an exception or EOF."""
+        try:
+            header = Header.parse(packet)
+            if self._closed or header.uid != self._uid or header.flags & 0x80 or header.status:
+                raise ProtocolError("invalid session request")
+            blocks = parse_blocks(packet)
+            block = blocks[0]
+            if len(blocks) != 1 or len(packet) != 35 + len(block.words) + len(block.data):
+                raise ProtocolError("expected one complete command")
+            response, status = self._dispatch(header, block, packet)
+            reply = Header(
+                header.command, status=status, flags=0x80 | (header.flags & 0x18), flags2=header.flags2 & 0xC001,
+                pid_high=header.pid_high, pid_low=header.pid_low, mid=header.mid, uid=self._uid,
+                tid=self._tree.tid if self._tree else header.tid,
+            )
+            return encode_blocks(reply, [response])
+        except (OSError, ProtocolError):
+            self.close()
+            raise
+
+    def _dispatch(self, header: Header, block: Block, packet: bytes) -> tuple[Block, int]:
+        if block.command == LOGOFF and len(block.words) == 4 and not block.data:
+            self.close()
+            return Block(LOGOFF, bytes(4), b""), 0
+        if block.command == TREE_CONNECT and self._tree is None:
+            response = connect_share(header, block, self._share)
+            self._tree = Tree(self._allocate())
+            return response, 0
+        tree = self._tree
+        if tree is None or header.tid != tree.tid:
+            raise ProtocolError("invalid tree")
+        if block.command == TREE_DISCONNECT and not block.words and not block.data:
+            tree.abort()
+            self._tree = None
+            return Block(TREE_DISCONNECT, b"", b""), 0
+        if block.command == LOCKING:
+            # STATUS_NOT_SUPPORTED or the legacy ERRSRV/ERRnosupport equivalent.
+            return Block(LOCKING, b"", b""), 0xC00000BB if header.flags2 & 0x4000 else 0xFFFF0002
+        if block.command == NT_CREATE and tree.current is None:
+            create = parse_create(header, block)
+            fid = self._allocate()
+            writer = IncomingFileWriter(self._inbox, create.name, max_bytes=self._limit)
+            tree.current = OpenFile(writer, uid=self._uid, tid=tree.tid, fid=fid, through=create.through)
+            return create_reply(fid), 0
+        if block.command in (WRITE_ANDX, CLOSE) and tree.current is not None:
+            result = tree.current.handle(packet)
+            if block.command == CLOSE:
+                tree.current = None
+            return result, 0
+        raise ProtocolError("unexpected command for current file state")
