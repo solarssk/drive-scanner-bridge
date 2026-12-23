@@ -1,12 +1,14 @@
 """Publish a scanner transfer only after a successful close on a private inbox."""
 
 import os
-import tempfile
+from fcntl import LOCK_EX, flock
 from pathlib import Path
 from types import TracebackType
+from uuid import uuid4
 
 from ..scanner import _IGNORED_SUFFIXES
 from .errors import ProtocolError
+from .inbox import MAX_INBOX_BYTES, MAX_SCAN_BYTES, locked_inbox, reserve
 
 _MAX_RANGES = 256
 
@@ -43,14 +45,24 @@ def _add_range(ranges: list[tuple[int, int]], start: int, end: int) -> list[tupl
 class IncomingFileWriter:
     """One writer per open file. Connection teardown must abort unclosed files."""
 
-    def __init__(self, inbox: Path, name: str, *, max_bytes: int):
-        if max_bytes <= 0:
-            raise ValueError("max_bytes must be positive")
+    def __init__(
+        self, inbox: Path, name: str, *, max_bytes: int = MAX_SCAN_BYTES, max_inbox_bytes: int = MAX_INBOX_BYTES,
+    ):
+        if max_bytes <= 0 or max_inbox_bytes <= 0:
+            raise ValueError("byte limits must be positive")
         self.target = inbox / sanitize_filename(name)
         self._limit = max_bytes
         self._ranges: list[tuple[int, int]] = []
-        self._fd, path = tempfile.mkstemp(prefix=".smb-", suffix=".partial", dir=inbox)
-        self._temp = Path(path)
+        self._inbox_limit = max_inbox_bytes
+        self._reserved = 0
+        self._temp = inbox / f".smb-{uuid4().hex}.partial"
+        with locked_inbox(inbox):
+            self._fd = os.open(self._temp, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            try:
+                flock(self._fd, LOCK_EX)
+            except OSError:
+                self._release_temp()
+                raise
 
     def __enter__(self) -> "IncomingFileWriter":
         return self
@@ -71,6 +83,9 @@ class IncomingFileWriter:
             if not data:
                 return
             ranges = _add_range(self._ranges, offset, end)
+            if end > self._reserved:
+                with locked_inbox(self.target.parent) as directory:
+                    self._reserved = reserve(directory, self._fd, end, self._limit, self._inbox_limit)
             if os.pwrite(self._fd, data, offset) != len(data):
                 raise OSError("incomplete scan write")
             if through:
@@ -88,9 +103,9 @@ class IncomingFileWriter:
             return
         fd, self._fd = self._fd, -1
         try:
-            os.close(fd)
-        finally:
             self._temp.unlink(missing_ok=True)
+        finally:
+            os.close(fd)
 
     def _publish(self) -> Path:
         # link() creates the final directory entry atomically and never replaces
@@ -109,14 +124,12 @@ class IncomingFileWriter:
         try:
             if len(self._ranges) != 1 or self._ranges[0][0] != 0:
                 raise ProtocolError("empty or incomplete scan")
+            os.ftruncate(self._fd, self._ranges[0][1])
             os.fsync(self._fd)
-            directory = os.open(self.target.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
+            with locked_inbox(self.target.parent) as directory:
                 result = self._publish()
                 self._release_temp()
                 os.fsync(directory)
                 return result
-            finally:
-                os.close(directory)
         finally:
-            self._release_temp()
+            self.abort()

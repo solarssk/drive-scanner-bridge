@@ -7,6 +7,7 @@ from socket import socket
 
 from .connection import Session
 from .framing import Transport, encode_message, read_frame
+from .inbox import MAX_SCAN_BYTES
 from .negotiate import Negotiation, negotiate
 from .netbios import POSITIVE_RESPONSE, read_session_request
 
@@ -15,8 +16,8 @@ from .netbios import POSITIVE_RESPONSE, read_session_request
 class ScannerHandler:
     inbox: Path
     share: str
-    max_bytes: int
     admit: Callable[[Negotiation, bytes], int | None] = field(repr=False)
+    max_bytes: int = MAX_SCAN_BYTES
 
     def __call__(self, client: socket, transport: Transport) -> None:
         with client.makefile("rb") as stream:

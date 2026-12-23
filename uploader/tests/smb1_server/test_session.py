@@ -272,7 +272,7 @@ def test_connection_upload(tmp_path, transport):
     stream = BytesIO(data)
     client.makefile.return_value = stream
     admit = Mock(return_value=29)
-    ScannerHandler(tmp_path, "scans", 1024, admit)(client, transport)
+    ScannerHandler(tmp_path, "scans", admit, max_bytes=1024)(client, transport)
     assert stream.closed
     assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
     replies = [call.args[0] for call in client.sendall.call_args_list]
@@ -289,7 +289,7 @@ def test_refused_dialect_stops_before_admission(tmp_path):
     client = Mock()
     client.makefile.return_value = frames(message(0x72, data=b"\x02other\0", uid=0))
     admit = Mock()
-    ScannerHandler(tmp_path, "scans", 1024, admit)(client, Transport.DIRECT)
+    ScannerHandler(tmp_path, "scans", admit, max_bytes=1024)(client, Transport.DIRECT)
     admit.assert_not_called()
     assert client.sendall.call_count == 1
 
@@ -299,7 +299,7 @@ def test_denial_or_interrupted_upload_never_publishes(tmp_path, uid):
     client = Mock()
     client.makefile.return_value = frames(*setup_exchange(), connect(), create(1), write(1, 2))
     with pytest.raises(ProtocolError):
-        ScannerHandler(tmp_path, "scans", 1024, lambda offer, raw: uid)(client, Transport.DIRECT)
+        ScannerHandler(tmp_path, "scans", lambda offer, raw: uid)(client, Transport.DIRECT)
     assert client.sendall.call_count == (1 if uid is None else 5)
     assert not list(tmp_path.iterdir())
 
