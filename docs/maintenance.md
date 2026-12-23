@@ -54,7 +54,7 @@ SonarCloud and Codecov are Tier 3 items that were added deliberately.
 | 2 | CONTRIBUTING.md, PR template, CODEOWNERS | ✅ |
 | 2 | "Documentation impact" in the PR template, checked in CI against the diff | ✅ `docs-impact.yml` |
 | 2 | Documentation checks (links, anchors, style, settings table) | ✅ in the unit tests |
-| 2 | The playbook's `verify-tier` runs against this repo | ✅ `verify-standard.yml`, pinned to v0.2.0 |
+| 2 | The playbook's `verify-tier` runs against this repo | ✅ `verify-standard.yml`, pinned to v0.3.0 |
 | 2 | Badge row (CI, release, license) | ✅ |
 | 2 | README follows the playbook README standard, depth in `docs/` | ✅ |
 | 2 | `AGENTS.md` with the standard pointer, `CLAUDE.md` that imports it | ✅ |
