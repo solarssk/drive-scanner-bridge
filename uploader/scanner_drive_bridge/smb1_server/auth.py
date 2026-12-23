@@ -102,6 +102,22 @@ def _request(packet: bytes, expected_uid: int) -> tuple[Header, bytes]:
     return header, block.data[:size]
 
 
+def _verify_step(ctx, token: bytes, gssapi) -> bytes:
+    output = ctx.step(token) or b""
+    if ctx.complete:
+        # GSS-NTLMSSP may include a single terminating NUL in the display name.
+        principal = str(ctx.initiator_name).removesuffix("\x00").lower()
+        if ctx.mech != gssapi.OID.from_int_seq(_NTLM) or principal not in ("prt01", "workgroup\\prt01"):
+            raise ProtocolError("session admission denied")
+    return output
+
+
+def _setup_result(request: Header, output: bytes) -> Block:
+    padding = bytes((43 + len(output)) % 2) if request.flags2 & 0x8000 else b""
+    strings = bytes(4 if request.flags2 & 0x8000 else 2)
+    return Block(SESSION_SETUP, pack("<6xH", len(output)), output + padding + strings)
+
+
 @dataclass(frozen=True)
 class AuthenticatedHandler:
     inbox: Path
@@ -125,18 +141,11 @@ class AuthenticatedHandler:
         for turn in range(4):
             request, token = _request(read_frame(stream, transport), uid if turn else 0)
             try:
-                output = ctx.step(token) or b""
-                if ctx.complete:
-                    # GSS-NTLMSSP may include a single terminating NUL in the display name.
-                    principal = str(ctx.initiator_name).removesuffix("\x00").lower()
-                    if ctx.mech != gssapi.OID.from_int_seq(_NTLM) or principal not in ("prt01", "workgroup\\prt01"):
-                        raise ProtocolError("session admission denied")
+                output = _verify_step(ctx, token, gssapi)
             except Exception:
                 stream.sendall(_reply(request, 0, _DENIED, Block(SESSION_SETUP, b"", b"")))
                 return
-            padding = bytes((43 + len(output)) % 2) if request.flags2 & 0x8000 else b""
-            strings = bytes(4 if request.flags2 & 0x8000 else 2)
-            result = Block(SESSION_SETUP, pack("<6xH", len(output)), output + padding + strings)
+            result = _setup_result(request, output)
             stream.sendall(_reply(request, uid, 0 if ctx.complete else _MORE, result))
             if ctx.complete:
                 session = Session(uid=uid, share="printshare", inbox=self.inbox, max_bytes=MAX_SCAN_BYTES)

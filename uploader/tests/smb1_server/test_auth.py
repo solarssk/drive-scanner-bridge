@@ -41,9 +41,8 @@ def test_require_complete_session_request(packet):
 
 @pytest.mark.parametrize("password", ["", "a:b", "a\0b", "a\nb", "a\u2028b"])
 def test_reject_ambiguous_store_entries(password):
-    with pytest.raises(ConfigError):
-        with auth.credentials(password):
-            pytest.fail("invalid secret accepted")
+    with pytest.raises(ConfigError, match="SMB1_PASSWORD_FILE"), auth.credentials(password):
+        pass
 
 
 def test_private_store_lifetime(monkeypatch):
@@ -72,7 +71,8 @@ def test_refuse_other_principals(monkeypatch, tmp_path, principal):
     monkeypatch.setattr(auth, "_acceptor", lambda _: ctx)
     auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.DIRECT)
     reply = Header.parse(client.sendall.call_args.args[0][4:])
-    assert reply.status == 0xC000006D and reply.uid == 0
+    assert reply.status == 0xC000006D
+    assert reply.uid == 0
     assert not list(tmp_path.iterdir())
 
 

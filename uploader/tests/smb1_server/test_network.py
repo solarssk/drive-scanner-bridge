@@ -141,4 +141,5 @@ def test_deployment_rejects_scanner_password_with_colon(deployment, capsys):
     (deployment / "SMB1_PASSWORD_FILE").write_text("private:marker")
     assert main(["--deployment"]) == 1
     error = capsys.readouterr().err
-    assert "without a colon" in error and "private:marker" not in error
+    assert "without a colon" in error
+    assert "private:marker" not in error

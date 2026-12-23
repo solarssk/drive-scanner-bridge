@@ -106,4 +106,5 @@ def test_receiver_requires_credentials_before_listening(runtime, monkeypatch, ca
     server.return_value.start.assert_not_called()
     client.login.assert_not_called()
     error = capsys.readouterr().err
-    assert "receiver dependencies" in error and "private-marker" not in error
+    assert "receiver dependencies" in error
+    assert "private-marker" not in error
