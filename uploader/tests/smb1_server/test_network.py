@@ -1,4 +1,5 @@
 import runpy
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -48,6 +49,7 @@ def test_both_socket_addresses_must_match():
 
 @pytest.mark.parametrize("valid", [True, False])
 def test_preflight(monkeypatch, capsys, valid):
+    monkeypatch.setattr(sys, "argv", ["preflight"])
     monkeypatch.delenv("SYNOLOGY_HOST", raising=False)
     if not valid:
         monkeypatch.setenv("SMB1_SCANNER_IP", "invalid-private-input")
@@ -76,3 +78,58 @@ def test_unavailable_interface_has_no_fallback():
     with pytest.raises(OSError, match="address unavailable"):
         bind_receiver(listener, ScannerNetwork.from_env(), Transport.DIRECT)
     listener.bind.assert_called_once_with((RECEIVER, 445))
+
+
+@pytest.fixture
+def deployment(monkeypatch, tmp_path):
+    monkeypatch.setenv("SYNOLOGY_HOST", "https://drive.invalid")
+    monkeypatch.setenv("SYNOLOGY_USERNAME", "scanner-test")
+    monkeypatch.setenv("SYNOLOGY_DESTINATION", "/team-folders/printer")
+    for setting in ("SMB1_PASSWORD_FILE", "SYNOLOGY_PASSWORD_FILE"):
+        path = tmp_path / setting
+        path.write_text(f"private-marker-{setting}\n")
+        monkeypatch.setenv(setting, str(path))
+    return tmp_path
+
+
+def test_deployment_preflight(deployment, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    assert main(["--deployment"]) == 0
+    assert "Deployment settings valid" in capsys.readouterr().out
+    assert main(["--unknown"]) == 2
+
+
+@pytest.mark.parametrize("setting", ["SMB1_PASSWORD_FILE", "SYNOLOGY_PASSWORD_FILE"])
+@pytest.mark.parametrize("value", [None, b"", b" \n", b"private-marker\xff", b"private-marker\nsecond", b"a\0b"])
+def test_deployment_requires_files(deployment, setting, value, monkeypatch, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    monkeypatch.setenv("SYNOLOGY_PASSWORD", "private-marker")
+    path = deployment / setting
+    if value is None:
+        path.unlink()
+    else:
+        path.write_bytes(value)
+    assert main(["--deployment"]) == 1
+    error = capsys.readouterr().err
+    assert setting in error
+    assert "private-marker" not in error
+    assert str(deployment) not in error
+
+
+def test_deployment_separates_passwords(deployment, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    (deployment / "SMB1_PASSWORD_FILE").write_bytes((deployment / "SYNOLOGY_PASSWORD_FILE").read_bytes())
+    assert main(["--deployment"]) == 1
+    assert "different passwords" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("destination", ["relative", "/", "/team-folders/../private", "/a//b"])
+def test_deployment_rejects_invalid_paths(deployment, destination, monkeypatch, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    monkeypatch.setenv("SYNOLOGY_DESTINATION", destination)
+    assert main(["--deployment"]) == 1
+    assert "SYNOLOGY_DESTINATION" in capsys.readouterr().err

@@ -88,6 +88,7 @@ services:
       # Address preflight for the embedded receiver. No network attachment change.
       SMB1_STATIC_IP: ${SMB1_STATIC_IP:?SMB1_STATIC_IP must be set in .env}
       SMB1_SCANNER_IP: ${SMB1_SCANNER_IP:-}
+      SMB1_PASSWORD_FILE: ${SMB1_PASSWORD_FILE:-/run/secrets/smb1_password}
       SYNOLOGY_HOST: ${SYNOLOGY_HOST:?SYNOLOGY_HOST must be set in .env}
       SYNOLOGY_USERNAME: ${SYNOLOGY_USERNAME:-prt01}
       SYNOLOGY_PASSWORD_FILE: /run/secrets/synology_password
