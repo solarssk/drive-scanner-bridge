@@ -41,7 +41,8 @@ def test_competing_scans_cannot_spend_same_capacity(tmp_path):
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(transfer, range(4)))
     saved = {p for p in results if p}
-    assert len(saved) == 2 and saved == set(tmp_path.iterdir())
+    assert len(saved) == 2
+    assert saved == set(tmp_path.iterdir())
     assert sum(p.stat().st_size for p in saved) == 8
 
 
@@ -109,7 +110,8 @@ def test_restart_removes_only_unlocked_receiver_names(tmp_path):
         assert writer.close_and_promote().read_bytes() == b"onetwo"
     assert not abandoned.exists()
     assert published.read_bytes() == b"complete"
-    assert link.is_symlink() and foreign.exists()
+    assert link.is_symlink()
+    assert foreign.exists()
 
 
 @pytest.mark.parametrize("stage", ["open", "lock"])

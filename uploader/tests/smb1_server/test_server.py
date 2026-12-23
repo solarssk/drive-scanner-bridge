@@ -79,10 +79,12 @@ def test_second_bind_failure_rolls_back(monkeypatch):
     first, second = Socket(), Socket()
     second.bind.side_effect = OSError("unavailable")
     monkeypatch.setattr(server, "socket", Mock(side_effect=[first, second]))
+    receiver = server.SMB1Server(NETWORK, Mock())
     with pytest.raises(OSError, match="unavailable"):
-        server.SMB1Server(NETWORK, Mock()).start()
+        receiver.start()
     first.listen.assert_not_called()
-    assert first.closed.is_set() and second.closed.is_set()
+    assert first.closed.is_set()
+    assert second.closed.is_set()
 
 
 @pytest.mark.parametrize("endpoint", ["local", "peer"])
@@ -115,7 +117,8 @@ def test_failed_thread_start_releases_slot(monkeypatch):
     monkeypatch.setattr(server.Thread, "start", Mock(side_effect=RuntimeError))
     receiver = server.SMB1Server(NETWORK, Mock())
     receiver._dispatch(client, Transport.NETBIOS)
-    assert client.closed.is_set() and not receiver._clients
+    assert client.closed.is_set()
+    assert not receiver._clients
 
 
 @pytest.mark.parametrize("error", [TimeoutError, RuntimeError])
@@ -124,7 +127,8 @@ def test_handler_failure_closes_socket(error, caplog):
     receiver = server.SMB1Server(NETWORK, Mock(side_effect=error("private input")))
     receiver._dispatch(client, Transport.DIRECT)
     receiver._interrupt()
-    assert client.closed.is_set() and not receiver._clients
+    assert client.closed.is_set()
+    assert not receiver._clients
     assert "private input" not in caplog.text
 
 

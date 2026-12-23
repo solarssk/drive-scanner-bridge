@@ -20,7 +20,8 @@ def offer(data, flags2=0):
 def test_refusal_has_no_setup_state(data, flags2):
     result = codec.negotiate(offer(data, flags2))
     assert result.reply[32:] == b"\x01\xff\xff\0\0"
-    assert result.challenge is None and result.session_key is None
+    assert result.challenge is None
+    assert result.session_key is None
 
 
 @pytest.mark.parametrize("data,flags2,index,expected_flags", [
@@ -35,8 +36,11 @@ def test_nt1_response(monkeypatch, data, flags2, index, expected_flags):
     assert packet[32] == 17
     assert unpack_from("<HBHH", packet, 33) == (index, 3, 1, 1)
     maximum, raw, key, caps = unpack_from("<IIII", packet, 40)
-    assert 4356 <= maximum <= MAX_PAYLOAD and maximum % 4 == 0
-    assert raw == 0 and key == result.session_key and caps == 0x54
+    assert 4356 <= maximum <= MAX_PAYLOAD
+    assert maximum % 4 == 0
+    assert raw == 0
+    assert key == result.session_key
+    assert caps == 0x54
     assert unpack_from("<QhB", packet, 56) == (116444736001234567, 0, 8)
     assert unpack_from("<H", packet, 67)[0] == len(packet) - 69
     assert packet[69:77] == result.challenge
@@ -56,5 +60,6 @@ def test_reconnect_uses_new_state(monkeypatch):
 
 
 def test_invalid_tail_is_not_a_dialect_refusal():
+    packet = offer(NT1 + b"\x02unfinished")
     with pytest.raises(ProtocolError):
-        codec.negotiate(offer(NT1 + b"\x02unfinished"))
+        codec.negotiate(packet)

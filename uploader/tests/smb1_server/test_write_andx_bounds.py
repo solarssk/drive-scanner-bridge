@@ -77,8 +77,9 @@ def test_disk_failure_on_write_through(tmp_path, monkeypatch):
 
     with opened(tmp_path) as file:
         monkeypatch.setattr(os, "fsync", fail)
+        packet = change(WRITE, 47, 1)
         with pytest.raises(OSError, match="sync failed"):
-            file.handle(change(WRITE, 47, 1))
+            file.handle(packet)
     assert not list(tmp_path.iterdir())
 
 

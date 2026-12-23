@@ -27,6 +27,13 @@ def parse_setup(packet: bytes) -> tuple[Header, Block | None, int]:
     if header.flags2 & _EXTENDED_SECURITY or len(setup.words) != 26:
         raise ProtocolError("unsupported session setup format")
 
+    tree, offset = _parse_chain(packet, blocks)
+    _validate_strings(setup, bool(header.flags2 & _UNICODE))
+    return header, tree, offset
+
+
+def _parse_chain(packet: bytes, blocks: list[Block]) -> tuple[Block | None, int]:
+    setup = blocks[0]
     end = _DATA_START + len(setup.data)
     tree = None
     offset = 0
@@ -40,13 +47,15 @@ def parse_setup(packet: bytes) -> tuple[Header, Block | None, int]:
         end = offset + 1 + len(tree.words) + 2 + len(tree.data)
     if end != len(packet):
         raise ProtocolError("trailing session setup data")
+    return tree, offset
 
+
+def _validate_strings(setup: Block, unicode: bool) -> None:
     # MS-CIFS 2.2.4.53.1. Skip both opaque fields without retaining their contents.
     first, second = unpack_from("<HH", setup.words, 14)
     start = first + second
     if start > len(setup.data):
         raise ProtocolError("session setup field exceeds byte area")
-    unicode = bool(header.flags2 & _UNICODE)
     if unicode and (_DATA_START + start) % 2:
         if setup.data[start:start + 1] != b"\0":
             raise ProtocolError("invalid session setup alignment")
@@ -58,7 +67,6 @@ def parse_setup(packet: bytes) -> tuple[Header, Block | None, int]:
     # Account, primary domain, native OS and LAN manager. Empty fields are possible.
     if text.count("\0") != 4 or not text.endswith("\0"):
         raise ProtocolError("invalid session setup strings")
-    return header, tree, offset
 
 
 def setup_reply(header: Header) -> Block:

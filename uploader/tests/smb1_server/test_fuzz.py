@@ -19,8 +19,9 @@ def offer(data, *, words=b"", flags=0):
 
 @pytest.mark.parametrize("data", [b"", b"\x02", b"\x02\0", b"\x01NT LM 0.12\0", b"\x02NT LM 0.12\0\x02bad"])
 def test_invalid_offer(data):
+    packet = offer(data)
     with pytest.raises(ProtocolError):
-        select_dialect(offer(data))
+        select_dialect(packet)
 
 
 def test_offer_envelope():
@@ -40,8 +41,9 @@ def test_dialect_lists_fixed_seed():
         expected = names.index(NT1) if NT1 in names else NO_DIALECT
         assert select_dialect(offer(data)) == expected
         # Keep the byte count consistent so the dialect parser sees the incomplete final entry.
+        truncated = offer(data[:-1])
         with pytest.raises(ProtocolError):
-            select_dialect(offer(data[:-1]))
+            select_dialect(truncated)
 
 
 def test_write_layouts_fixed_seed():
@@ -55,5 +57,6 @@ def test_write_layouts_fixed_seed():
         words = pack("<4xHIIHHHHH", fid, offset, 0, mode, 0, 0, len(data), 59 + len(padding))
         packet = encode_blocks(Header(0x2F), [Block(0x2F, words, padding + data)])
         assert parse_file_request(packet)[1] == Write(fid, offset, data, bool(mode))
+        truncated = packet[:rng.randrange(len(packet))]
         with pytest.raises(ProtocolError):
-            parse_file_request(packet[:rng.randrange(len(packet))])
+            parse_file_request(truncated)

@@ -55,9 +55,11 @@ def test_preflight(monkeypatch, capsys, valid):
         runpy.run_module("scanner_drive_bridge.smb1_server.preflight", run_name="__main__")
     output = capsys.readouterr()
     if valid:
-        assert result.value.code == 0 and "settings valid" in output.out
+        assert result.value.code == 0
+        assert "settings valid" in output.out
     else:
-        assert result.value.code == 1 and "SMB1_SCANNER_IP" in output.err
+        assert result.value.code == 1
+        assert "SMB1_SCANNER_IP" in output.err
         assert "invalid-private-input" not in output.err
 
 

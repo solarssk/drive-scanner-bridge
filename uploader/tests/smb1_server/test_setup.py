@@ -86,8 +86,9 @@ def test_setup_then_separate_tree(tmp_path, tid):
 @pytest.mark.parametrize("decision", [None, False, True])
 def test_denial_precedes_tree_processing(tmp_path, decision):
     bad_tree = Block(0x75, bytes(8), b"")
+    packet = request(chain=(bad_tree,))
     with pytest.raises(ProtocolError, match="admission denied"):
-        establish(tmp_path, request(chain=(bad_tree,)), lambda _: decision)
+        establish(tmp_path, packet, lambda _: decision)
     assert not list(tmp_path.iterdir())
 
 
@@ -116,11 +117,14 @@ def unicode_chain(gap, pad):
 def test_chained_setup_assigns_usable_tree(tmp_path, packet, offset):
     client, reply = establish(tmp_path, packet, lambda _: 29)
     header = Header.parse(reply)
-    assert header.uid == 29 and header.tid and header.flags == 0x80
+    assert header.uid == 29
+    assert header.tid
+    assert header.flags == 0x80
     setup, tree = parse_blocks(reply)
     assert setup.words == bytes([0x75, 0, offset, 0, 0, 0])
     assert setup.data == bytes(offset - 41)
-    assert tree.command == 0x75 and tree.data.startswith(b"A:\0")
+    assert tree.command == 0x75
+    assert tree.data.startswith(b"A:\0")
     with client:
         drop = encode_blocks(Header(0x71, uid=29, tid=header.tid), [Block(0x71, b"", b"")])
         assert Header.parse(client.handle(drop)).status == 0
