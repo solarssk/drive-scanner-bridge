@@ -67,7 +67,7 @@ def check(directory):
     inbox.mkdir()
     (directory / "source.bin").write_bytes(PAYLOAD)
     network = Loopback()
-    handler = ScannerHandler(inbox, "scans", len(PAYLOAD), lambda offer, packet: 29)
+    handler = ScannerHandler(inbox, "scans", lambda offer, packet: 29)
 
     failures = []
 
