@@ -41,7 +41,8 @@ def start(client, **kwargs):
     reply = client.handle(connect())
     header = Header.parse(reply)
     assert (header.uid, header.mid, header.pid_low) == (29, 17, 42)
-    assert header.flags & 0x80 and header.tid
+    assert header.flags & 0x80
+    assert header.tid
     assert parse_blocks(reply)[0].data == b"A:\0\0"
     return header.tid, open_scan(client, header.tid, **kwargs)
 
@@ -49,9 +50,11 @@ def start(client, **kwargs):
 def open_scan(client, tid, **kwargs):
     reply = client.handle(create(tid, **kwargs))
     words = parse_blocks(reply)[0].words
-    assert len(words) == 68 and words[4] == 0
+    assert len(words) == 68
+    assert words[4] == 0
     fid, action = unpack_from("<HI", words, 5)
-    assert action == 2 and fid
+    assert action == 2
+    assert fid
     return fid
 
 
@@ -75,8 +78,9 @@ def test_full_session(tmp_path, name, unicode):
         assert (tmp_path / name).read_bytes() == b"PDF"
         client.handle(message(0x71, tid=tid))
         client.handle(message(0x74, bytes(4)))
+        reconnect = connect()
         with pytest.raises(ProtocolError):
-            client.handle(connect())
+            client.handle(reconnect)
 
 
 @pytest.mark.parametrize("packet", [
@@ -98,8 +102,9 @@ def test_no_implicit_access(tmp_path, packet):
 def test_create_rejects_non_scan_operations(tmp_path, kwargs):
     with session(tmp_path) as client:
         tid = Header.parse(client.handle(connect())).tid
+        packet = create(tid, **kwargs)
         with pytest.raises(ProtocolError):
-            client.handle(create(tid, **kwargs))
+            client.handle(packet)
     assert not list(tmp_path.iterdir())
 
 
@@ -112,8 +117,9 @@ def test_teardown_discards_open_file(tmp_path, end):
             client.handle(message(0x71, tid=tid))
             new_tid = Header.parse(client.handle(connect())).tid
             assert new_tid != tid
+            stale_close = close(tid, fid)
             with pytest.raises(ProtocolError):
-                client.handle(close(tid, fid))
+                client.handle(stale_close)
         elif end == "logoff":
             client.handle(message(0x74, bytes(4)))
         elif end != "eof":
@@ -131,8 +137,9 @@ def test_stale_close_does_not_publish_new_writer(tmp_path):
         second = open_scan(client, tid, name="new.pdf")
         assert second != first
         client.handle(write(tid, second))
+        stale_close = close(tid, first)
         with pytest.raises(ProtocolError):
-            client.handle(close(tid, first))
+            client.handle(stale_close)
     assert list(tmp_path.iterdir()) == [tmp_path / "scan.pdf"]
 
 
@@ -162,8 +169,9 @@ def test_malformed_unicode(tmp_path, bad):
     with session(tmp_path) as client:
         tid = Header.parse(client.handle(connect())).tid
         packet = create(tid, name="a", unicode=True)
+        malformed = packet[:81] + pack("<H", len(bad)) + bad
         with pytest.raises(ProtocolError):
-            client.handle(packet[:81] + pack("<H", len(bad)) + bad)
+            client.handle(malformed)
     assert not list(tmp_path.iterdir())
 
 
@@ -186,10 +194,12 @@ def test_exhausted_ids_close_session_without_reusing_a_handle(tmp_path):
         assert fid == 0xFFFE
         client.handle(write(tid, fid))
         client.handle(close(tid, fid))
+        new_scan = create(tid, name="new.pdf")
         with pytest.raises(ProtocolError, match="session identifiers exhausted"):
-            client.handle(create(tid, name="new.pdf"))
+            client.handle(new_scan)
+        reconnect = connect()
         with pytest.raises(ProtocolError, match="invalid session request"):
-            client.handle(connect())
+            client.handle(reconnect)
     assert list(tmp_path.iterdir()) == [tmp_path / "scan.pdf"]
     assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
 
@@ -200,8 +210,9 @@ def test_create_requires_exact_parameter_size(tmp_path, word_count):
         tid = Header.parse(client.handle(connect())).tid
         valid = parse_blocks(create(tid))[0]
         words = valid.words[:word_count * 2].ljust(word_count * 2, b"\0")
+        packet = message(0xA2, words, valid.data, tid=tid)
         with pytest.raises(ProtocolError, match="invalid create parameters"):
-            client.handle(message(0xA2, words, valid.data, tid=tid))
+            client.handle(packet)
     assert not list(tmp_path.iterdir())
 
 
@@ -244,14 +255,16 @@ def test_serve_timeout_sending_reply(tmp_path, published):
         raise TimeoutError
 
     packet = close(tid, fid) if published else write(tid, fid)
+    stream = frames(packet)
     with pytest.raises(TimeoutError):
-        client.serve(frames(packet), Transport.DIRECT, timeout)
+        client.serve(stream, Transport.DIRECT, timeout)
     if published:
         assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
     else:
         assert not list(tmp_path.iterdir())
+    reconnect = connect()
     with pytest.raises(ProtocolError):
-        client.handle(connect())
+        client.handle(reconnect)
 
 
 def setup_exchange():
@@ -279,7 +292,9 @@ def test_connection_upload(tmp_path, transport):
     if transport is Transport.NETBIOS:
         assert replies.pop(0) == POSITIVE_RESPONSE
     negotiation, raw = admit.call_args.args
-    assert raw == setup and negotiation.challenge and encode_message(negotiation.reply) == replies[0]
+    assert raw == setup
+    assert negotiation.challenge
+    assert encode_message(negotiation.reply) == replies[0]
     headers = [Header.parse(read_frame(BytesIO(reply), transport)) for reply in replies]
     assert [h.command for h in headers] == [0x72, 0x73, 0x75, 0xA2, 0x2F, 4, 0x74]
     assert all(h.status == 0 and h.uid == 29 for h in headers[1:])
@@ -298,8 +313,9 @@ def test_refused_dialect_stops_before_admission(tmp_path):
 def test_denial_or_interrupted_upload_never_publishes(tmp_path, uid):
     client = Mock()
     client.makefile.return_value = frames(*setup_exchange(), connect(), create(1), write(1, 2))
+    handler = ScannerHandler(tmp_path, "scans", lambda offer, raw: uid)
     with pytest.raises(ProtocolError):
-        ScannerHandler(tmp_path, "scans", lambda offer, raw: uid)(client, Transport.DIRECT)
+        handler(client, Transport.DIRECT)
     assert client.sendall.call_count == (1 if uid is None else 5)
     assert not list(tmp_path.iterdir())
 
@@ -340,10 +356,13 @@ def test_disconnect_after_close_is_clean(tmp_path, transport):
     client.serve(frames(write(tid, fid), close(tid, fid)), transport, replies.append)
     assert len(replies) == 2
     assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+    reconnect = connect()
     with pytest.raises(ProtocolError):
-        client.handle(connect())
+        client.handle(reconnect)
 
 
 def test_truncated_prefix_after_close_still_fails(tmp_path):
+    client = session(tmp_path)
+    stream = BytesIO(b"\0")
     with pytest.raises(ProtocolError, match="incomplete transport frame"):
-        session(tmp_path).serve(BytesIO(b"\0"), Transport.DIRECT, pytest.fail)
+        client.serve(stream, Transport.DIRECT, pytest.fail)

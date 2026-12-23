@@ -10,8 +10,9 @@ def test_known_header_fields():
     header = Header.parse(HEADER)
     assert header == Header(0x73, 0, 0x18, 0xC801, 0x1234, bytes(range(8)), 0, 1, 2, 3, 4)
     assert header.encode() == HEADER
+    invalid = Header(0x73, signature=b"short")
     with pytest.raises(ValueError):
-        Header(0x73, signature=b"short").encode()
+        invalid.encode()
 
 
 def test_chain_uses_absolute_offsets_and_preserves_input():
@@ -31,8 +32,9 @@ def test_plain_command():
 
 @pytest.mark.parametrize("offset", [0, 32, 38, 39, 65535])
 def test_bad_chain_offset(offset):
+    packet = HEADER + b"\x02\x75\0" + offset.to_bytes(2, "little") + b"\0\0"
     with pytest.raises(ProtocolError, match="offset"):
-        parse_blocks(HEADER + b"\x02\x75\0" + offset.to_bytes(2, "little") + b"\0\0")
+        parse_blocks(packet)
 
 
 def test_truncated_messages_fail_cleanly():
@@ -80,23 +82,28 @@ def test_chained_error_keeps_preceding_success():
     packet = header.encode() + bytes.fromhex("02 75002700 0000 00 0000")
     assert encode_blocks(header, [first, error]) == packet
     assert parse_blocks(packet) == [Block(0x73, bytes.fromhex("75002700"), b""), error]
+    blocks = [Block(0x73, b"", b""), error]
     with pytest.raises(ValueError):
-        encode_blocks(header, [Block(0x73, b"", b""), error])
+        encode_blocks(header, blocks)
     with pytest.raises(ProtocolError):
         parse_blocks(packet + bytes(3))
 
 
 @pytest.mark.parametrize("header", [Header(0xA2), Header(0xA2, flags=0x80), Header(0xA2, status=1)])
 def test_empty_andx_prefix_is_not_optional_for_requests_or_success(header):
+    packet = header.encode() + bytes(3)
     with pytest.raises(ProtocolError):
-        parse_blocks(header.encode() + bytes(3))
+        parse_blocks(packet)
+    blocks = [Block(0xA2, b"", b"")]
     with pytest.raises(ValueError):
-        encode_blocks(header, [Block(0xA2, b"", b"")])
+        encode_blocks(header, blocks)
 
 
 def test_nonempty_andx_error_still_requires_prefix():
     header = Header(0xA2, status=0xC0000034, flags=0x80)
+    packet = header.encode() + bytes.fromhex("00 0100 01")
     with pytest.raises(ProtocolError):
-        parse_blocks(header.encode() + bytes.fromhex("00 0100 01"))
+        parse_blocks(packet)
+    blocks = [Block(0xA2, b"", b"x")]
     with pytest.raises(ValueError):
-        encode_blocks(header, [Block(0xA2, b"", b"x")])
+        encode_blocks(header, blocks)

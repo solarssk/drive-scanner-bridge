@@ -164,15 +164,18 @@ class Session:
         if block.command == LOCKING:
             # STATUS_NOT_SUPPORTED or the legacy ERRSRV/ERRnosupport equivalent.
             return Block(LOCKING, b"", b""), 0xC00000BB if header.flags2 & 0x4000 else 0xFFFF0002
+        return self._dispatch_file(tree, header, block, packet), 0
+
+    def _dispatch_file(self, tree: Tree, header: Header, block: Block, packet: bytes) -> Block:
         if block.command == NT_CREATE and tree.current is None:
             create = parse_create(header, block)
             fid = self._allocate()
             writer = IncomingFileWriter(self._inbox, create.name, max_bytes=self._limit)
             tree.current = OpenFile(writer, uid=self._uid, tid=tree.tid, fid=fid, through=create.through)
-            return create_reply(fid), 0
+            return create_reply(fid)
         if block.command in (WRITE_ANDX, CLOSE) and tree.current is not None:
             result = tree.current.handle(packet)
             if block.command == CLOSE:
                 tree.current = None
-            return result, 0
+            return result
         raise ProtocolError("unexpected command for current file state")

@@ -61,37 +61,66 @@ def _empty_error(header: Header, block: Block) -> bool:
     return bool(header.flags & _REPLY) and header.status != 0 and not block.words and not block.data
 
 
+def _read_block(packet: bytes, start: int, command: int) -> tuple[Block, int]:
+    if start >= len(packet):
+        raise ProtocolError("missing word count")
+    words_start = start + 1
+    words_end = words_start + packet[start] * 2
+    data_start = words_end + _U16.size
+    if data_start > len(packet):
+        raise ProtocolError("truncated parameter words or byte count")
+    end = data_start + _U16.unpack_from(packet, words_end)[0]
+    if end > len(packet):
+        raise ProtocolError("truncated byte area")
+    words = packet[words_start:words_end]
+    block = Block(command, words, packet[data_start:end])
+    return block, end
+
+
 def parse_blocks(packet: bytes) -> list[Block]:
     header = Header.parse(packet)
     command = header.command
     start = _HEADER.size
     blocks = []
     for _ in range(_MAX_BLOCKS):
-        if start >= len(packet):
-            raise ProtocolError("missing word count")
-        words_start = start + 1
-        words_end = words_start + packet[start] * 2
-        data_start = words_end + _U16.size
-        if data_start > len(packet):
-            raise ProtocolError("truncated parameter words or byte count")
-        end = data_start + _U16.unpack_from(packet, words_end)[0]
-        if end > len(packet):
-            raise ProtocolError("truncated byte area")
-        words = packet[words_start:words_end]
-        block = Block(command, words, packet[data_start:end])
+        block, end = _read_block(packet, start, command)
         blocks.append(block)
         if end == len(packet) and _empty_error(header, block):
             return blocks
         if command not in _ANDX_COMMANDS:
             return blocks
-        if len(words) < _ANDX.size:
+        if len(block.words) < _ANDX.size:
             raise ProtocolError("missing AndX prefix")
-        command, _, start = _ANDX.unpack_from(words)
+        command, _, start = _ANDX.unpack_from(block.words)
         if command == _END:
             return blocks
         if start < end or start >= len(packet):
             raise ProtocolError("invalid AndX offset")
     raise ProtocolError("too many chained commands")
+
+
+def _append_block(packet: bytearray, block: Block) -> int:
+    """Append one command and return the offset of its parameter words."""
+    if len(block.words) % 2 or len(block.words) > 510 or len(block.data) > 65535:
+        raise ValueError("invalid block length")
+    packet.append(len(block.words) // 2)
+    words_start = len(packet)
+    packet.extend(block.words)
+    packet.extend(_U16.pack(len(block.data)))
+    packet.extend(block.data)
+    return words_start
+
+
+def _patch_link(packet: bytearray, block: Block, words_start: int, following: Block | None) -> None:
+    if block.command not in _ANDX_COMMANDS:
+        if following is not None:
+            raise ValueError("only AndX commands can be chained")
+        return
+    if len(block.words) < _ANDX.size or (following is not None and len(packet) > 65535):
+        raise ValueError("invalid AndX block")
+    command = following.command if following is not None else _END
+    offset = len(packet) if following is not None else 0
+    _ANDX.pack_into(packet, words_start, command, 0, offset)
 
 
 def encode_blocks(header: Header, blocks: list[Block]) -> bytes:
@@ -100,21 +129,9 @@ def encode_blocks(header: Header, blocks: list[Block]) -> bytes:
         raise ValueError("invalid command chain")
     packet = bytearray(header.encode())
     for index, block in enumerate(blocks):
-        if len(block.words) % 2 or len(block.words) > 510 or len(block.data) > 65535:
-            raise ValueError("invalid block length")
-        packet.append(len(block.words) // 2)
-        words_start = len(packet)
-        packet.extend(block.words)
-        packet.extend(_U16.pack(len(block.data)))
-        packet.extend(block.data)
+        words_start = _append_block(packet, block)
         more = index + 1 < len(blocks)
         if not more and _empty_error(header, block):
             return bytes(packet)
-        if block.command in _ANDX_COMMANDS:
-            if len(block.words) < _ANDX.size or (more and len(packet) > 65535):
-                raise ValueError("invalid AndX block")
-            command = blocks[index + 1].command if more else _END
-            _ANDX.pack_into(packet, words_start, command, 0, len(packet) if more else 0)
-        elif more:
-            raise ValueError("only AndX commands can be chained")
+        _patch_link(packet, block, words_start, blocks[index + 1] if more else None)
     return bytes(packet)
