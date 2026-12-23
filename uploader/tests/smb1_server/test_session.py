@@ -227,7 +227,8 @@ def test_serve_aborts_on_eof(tmp_path, tail):
     tid, fid = start(client)
     stream = BytesIO(encode_message(write(tid, fid)) + tail)
     replies = []
-    with pytest.raises(ProtocolError, match="incomplete transport frame"):
+    reason = "incomplete transport frame" if tail else "disconnect during open scan"
+    with pytest.raises(ProtocolError, match=reason):
         client.serve(stream, Transport.DIRECT, replies.append)
     assert len(replies) == 1
     assert not list(tmp_path.iterdir())
@@ -329,3 +330,20 @@ def test_create_rejects_unaccounted_trailing_bytes(tmp_path, suffix):
         with pytest.raises(ProtocolError):
             client.handle(packet)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("transport", list(Transport))
+def test_disconnect_after_close_is_clean(tmp_path, transport):
+    client = session(tmp_path)
+    tid, fid = start(client)
+    replies = []
+    client.serve(frames(write(tid, fid), close(tid, fid)), transport, replies.append)
+    assert len(replies) == 2
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+    with pytest.raises(ProtocolError):
+        client.handle(connect())
+
+
+def test_truncated_prefix_after_close_still_fails(tmp_path):
+    with pytest.raises(ProtocolError, match="incomplete transport frame"):
+        session(tmp_path).serve(BytesIO(b"\0"), Transport.DIRECT, pytest.fail)

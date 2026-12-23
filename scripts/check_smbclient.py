@@ -69,11 +69,13 @@ def check(directory):
     network = Loopback()
     handler = ScannerHandler(inbox, "scans", len(PAYLOAD), lambda offer, packet: 29)
 
+    failures = []
+
     def serve(client, transport):
         try:
             handler(client, transport)
-        except ValueError as exc:
-            print(transport.name, type(exc).__name__, str(exc), flush=True)
+        except Exception as exc:
+            failures.append(exc)
             raise
 
     receiver = SMB1Server(network, serve)
@@ -97,6 +99,8 @@ def check(directory):
             print(transport.name, len(PAYLOAD), "bytes verified")
     finally:
         receiver.stop()
+    if failures:
+        raise failures[0]
 
 
 if __name__ == "__main__":
