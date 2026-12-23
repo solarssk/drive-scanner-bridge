@@ -1,0 +1,200 @@
+import os
+from struct import pack, unpack_from
+
+import pytest
+
+from scanner_drive_bridge.smb1_server.connection import Session
+from scanner_drive_bridge.smb1_server.errors import ProtocolError
+from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks, parse_blocks
+
+
+def session(path):
+    return Session(uid=29, share="scans", inbox=path, max_bytes=1024)
+
+
+def message(cmd, words=b"", data=b"", *, tid=0, uid=29, flags2=0x4000):
+    header = Header(cmd, uid=uid, tid=tid, mid=17, pid_low=42, flags2=flags2)
+    return encode_blocks(header, [Block(cmd, words, data)])
+
+
+def connect(path=r"\\printer\SCANS", *, unicode=False, service=b"A:", uid=29):
+    data = b"\0" + (path + "\0").encode("utf-16-le" if unicode else "ascii") + service + b"\0"
+    return message(0x75, bytes(6) + b"\1\0", data, uid=uid, flags2=0xC000 if unicode else 0x4000)
+
+
+def create(tid, name="scan.pdf", *, unicode=False, disposition=2, access=2, options=0, root=0):
+    filename = name.encode("utf-16-le" if unicode else "ascii")
+    words = bytearray(48)
+    words[5:7] = pack("<H", len(filename))
+    words[11:19] = pack("<II", root, access)
+    words[35:43] = pack("<II", disposition, options)
+    data = b"\0" + filename + b"\0\0" if unicode else filename + b"\0"
+    return message(0xA2, bytes(words), data, tid=tid, flags2=0xC000 if unicode else 0x4000)
+
+
+def start(client, **kwargs):
+    reply = client.handle(connect())
+    header = Header.parse(reply)
+    assert (header.uid, header.mid, header.pid_low) == (29, 17, 42)
+    assert header.flags & 0x80 and header.tid
+    assert parse_blocks(reply)[0].data == b"A:\0\0"
+    return header.tid, open_scan(client, header.tid, **kwargs)
+
+
+def open_scan(client, tid, **kwargs):
+    reply = client.handle(create(tid, **kwargs))
+    words = parse_blocks(reply)[0].words
+    assert len(words) == 68 and words[4] == 0
+    fid, action = unpack_from("<HI", words, 5)
+    assert action == 2 and fid
+    return fid
+
+
+def write(tid, fid, *, uid=29):
+    return message(0x2F, bytes(4) + pack("<H", fid) + bytes(14) + pack("<HH", 3, 60), b"\0PDF", tid=tid, uid=uid)
+
+
+def close(tid, fid):
+    return message(4, pack("<HI", fid, 0), tid=tid)
+
+
+@pytest.mark.parametrize("name,unicode", [("scan.pdf", False), ("Łódź.pdf", True)])
+def test_full_session(tmp_path, name, unicode):
+    with session(tmp_path) as client:
+        reply = client.handle(connect(unicode=unicode, service=b"?????"))
+        tid = Header.parse(reply).tid
+        fid = open_scan(client, tid, name=name, unicode=unicode)
+        client.handle(write(tid, fid))
+        assert not (tmp_path / name).exists()
+        client.handle(close(tid, fid))
+        assert (tmp_path / name).read_bytes() == b"PDF"
+        client.handle(message(0x71, tid=tid))
+        client.handle(message(0x74, bytes(4)))
+        with pytest.raises(ProtocolError):
+            client.handle(connect())
+
+
+@pytest.mark.parametrize("packet", [
+    connect(uid=0), connect(path=r"\\printer\other"), connect(path=r"\\printer\scans\child"),
+    connect(service=b"IPC"), connect(path="scans"), connect(path=r"\\printer\IPC$"),
+    message(0x75, bytes(4)), message(0x75, bytes(8)), connect() + b"x",
+    create(1), write(1, 2), close(1, 2),
+])
+def test_no_implicit_access(tmp_path, packet):
+    with session(tmp_path) as client, pytest.raises(ProtocolError):
+        client.handle(packet)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"name": "../x"}, {"name": "x\0y"}, {"root": 3}, {"disposition": 1}, {"access": 1},
+    {"access": 0x10002}, {"options": 1}, {"options": 0x1000}, {"options": 0x2000},
+])
+def test_create_rejects_non_scan_operations(tmp_path, kwargs):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        with pytest.raises(ProtocolError):
+            client.handle(create(tid, **kwargs))
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("end", ["disconnect", "logoff", "eof", "wrong_uid", "wrong_tid", "second_open"])
+def test_teardown_discards_open_file(tmp_path, end):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(write(tid, fid))
+        if end == "disconnect":
+            client.handle(message(0x71, tid=tid))
+            new_tid = Header.parse(client.handle(connect())).tid
+            assert new_tid != tid
+            with pytest.raises(ProtocolError):
+                client.handle(close(tid, fid))
+        elif end == "logoff":
+            client.handle(message(0x74, bytes(4)))
+        elif end != "eof":
+            bad = {"wrong_uid": write(tid, fid, uid=30), "wrong_tid": write(tid+1, fid), "second_open": create(tid)}
+            with pytest.raises(ProtocolError):
+                client.handle(bad[end])
+    assert not list(tmp_path.iterdir())
+
+
+def test_stale_close_does_not_publish_new_writer(tmp_path):
+    with session(tmp_path) as client:
+        tid, first = start(client)
+        client.handle(write(tid, first))
+        client.handle(close(tid, first))
+        second = open_scan(client, tid, name="new.pdf")
+        assert second != first
+        client.handle(write(tid, second))
+        with pytest.raises(ProtocolError):
+            client.handle(close(tid, first))
+    assert list(tmp_path.iterdir()) == [tmp_path / "scan.pdf"]
+
+
+@pytest.mark.parametrize("options", [2, 8])
+def test_create_write_through(tmp_path, monkeypatch, options):
+    with session(tmp_path) as client:
+        tid, fid = start(client, options=options)
+        calls = []
+        monkeypatch.setattr(os, "fsync", calls.append)
+        client.handle(write(tid, fid))
+        assert len(calls) == 1
+
+
+@pytest.mark.parametrize("flags2,status", [(0x4000, 0xC00000BB), (0, 0xFFFF0002)])
+def test_locking_reports_unsupported_without_dropping_session(tmp_path, flags2, status):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        reply = client.handle(message(0x24, bytes(16), tid=tid, flags2=flags2))
+        assert Header.parse(reply).status == status
+        assert parse_blocks(reply) == [Block(0x24, b"", b"")]
+        client.handle(write(tid, fid))
+        client.handle(close(tid, fid))
+
+
+@pytest.mark.parametrize("bad", [b"\0\x00\xd8\0\0", b"xx\0\0\0", b"\0a\0"])
+def test_malformed_unicode(tmp_path, bad):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        packet = create(tid, name="a", unicode=True)
+        with pytest.raises(ProtocolError):
+            client.handle(packet[:81] + pack("<H", len(bad)) + bad)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("uid,share,limit", [
+    (0, "scans", 1), (0xFFFF, "scans", 1), (29, "", 1), (29, "a/b", 1),
+    (29, "a\\b", 1), (29, "scan\0s", 1), (29, "scans", 0), (29, "scans", -1),
+])
+def test_invalid_session_configuration(tmp_path, uid, share, limit):
+    with pytest.raises(ValueError, match="invalid session configuration"):
+        Session(uid=uid, share=share, inbox=tmp_path, max_bytes=limit)
+    assert not list(tmp_path.iterdir())
+
+
+def test_exhausted_ids_close_session_without_reusing_a_handle(tmp_path):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        # Start at the final usable ID rather than opening thousands of files.
+        client._next_id = 0xFFFE
+        fid = open_scan(client, tid)
+        assert fid == 0xFFFE
+        client.handle(write(tid, fid))
+        client.handle(close(tid, fid))
+        with pytest.raises(ProtocolError, match="session identifiers exhausted"):
+            client.handle(create(tid, name="new.pdf"))
+        with pytest.raises(ProtocolError, match="invalid session request"):
+            client.handle(connect())
+    assert list(tmp_path.iterdir()) == [tmp_path / "scan.pdf"]
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+
+
+@pytest.mark.parametrize("word_count", [23, 25])
+def test_create_requires_exact_parameter_size(tmp_path, word_count):
+    with session(tmp_path) as client:
+        tid = Header.parse(client.handle(connect())).tid
+        valid = parse_blocks(create(tid))[0]
+        words = valid.words[:word_count * 2].ljust(word_count * 2, b"\0")
+        with pytest.raises(ProtocolError, match="invalid create parameters"):
+            client.handle(message(0xA2, words, valid.data, tid=tid))
+    assert not list(tmp_path.iterdir())
