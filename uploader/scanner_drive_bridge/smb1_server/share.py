@@ -61,16 +61,17 @@ def connect_share(header: Header, block: Block, share: str, *, offset: int = 32)
 class Create:
     name: str
     through: bool
+    reopen: bool = False
 
 
-def parse_create(header: Header, block: Block) -> Create:
+def parse_create(header: Header, block: Block, *, multipart: bool = False) -> Create:
     """Decode a standalone NT_CREATE_ANDX without opening an existing path."""
     if len(block.words) != _CREATE.size:
         raise ProtocolError("invalid create parameters")
     size, flags, root, access, _, attrs, _, disposition, options, _, _ = _CREATE.unpack(block.words)
     if root or flags & 0x18 or attrs & 0x10 or options & _UNSUPPORTED_OPTIONS:
         raise ProtocolError("unsupported create target")
-    if disposition not in (2, 3, 5) or not access & _WRITE_ACCESS or access & 0x10000:
+    if disposition not in ((1, 2, 3, 5) if multipart else (2, 3, 5)) or not access & _WRITE_ACCESS or access & 0x10000:
         raise ProtocolError("expected a new writable scan")
     unicode = bool(header.flags2 & _UNICODE)
     # Standalone filename begins at offset 83, so UTF-16 needs one pad byte.
@@ -87,9 +88,12 @@ def parse_create(header: Header, block: Block) -> Create:
         raw = raw[:size]
     name = sanitize_filename(_text(raw[:-len(terminator)], unicode))
     # FILE_WRITE_THROUGH and FILE_NO_INTERMEDIATE_BUFFERING both require sync.
-    return Create(name, through=bool(options & 0x0A))
+    return Create(name, through=bool(options & 0x0A), reopen=disposition == 1)
 
 
-def create_reply(fid: int) -> Block:
+def create_reply(fid: int, size: int = 0) -> Block:
+    if size:
+        allocation = (size + 4095) // 4096 * 4096
+        return Block(NT_CREATE, pack("<5xHI32xIQQ5x", fid, 1, 0x80, allocation, size), b"")
     # MS-CIFS 2.2.4.64.2: 34 words, no oplock, created, normal disk file.
     return Block(NT_CREATE, pack("<5xHI32xI21x", fid, 2, 0x80), b"")

@@ -212,6 +212,7 @@ class Config:
     healthcheck_max_loop_age_seconds: float = 120.0
     healthcheck_max_backlog_age_seconds: float = 21600.0
     log_level: str = "INFO"
+    multipart_pdf: bool = False
 
     def __repr__(self) -> str:  # never leak secrets into logs or tracebacks
         redacted_otp = "<redacted>" if self.synology_otp_code else None
@@ -283,6 +284,7 @@ class Config:
             http_timeout_seconds=_get_float("HTTP_TIMEOUT_SECONDS", 30.0),
             healthcheck_max_loop_age_seconds=_get_float("HEALTHCHECK_MAX_LOOP_AGE_SECONDS", 120.0),
             healthcheck_max_backlog_age_seconds=_get_float("HEALTHCHECK_MAX_BACKLOG_AGE_SECONDS", 21600.0),
+            multipart_pdf=_get_bool("SMB1_MULTIPART_PDF", False),
             log_level=(os.environ.get("LOG_LEVEL") or "INFO").strip().upper(),
         )
 

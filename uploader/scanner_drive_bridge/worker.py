@@ -15,6 +15,7 @@ from .config import Config
 from .scanner import StabilityTracker
 from .smb1_server import SMB1Server
 from .smb1_server.inbox import recover_partials
+from .smb1_server.multipart import publish_ready
 from .state import FileRecord, StateStore, hash_file
 from .synology import SynologyAPIError, SynologyDriveClient, UploadRejected
 
@@ -144,6 +145,8 @@ class Worker:
 
     def _loop_once(self) -> None:
         try:
+            if self._config.multipart_pdf:
+                publish_ready(self._config.incoming_dir)
             stable_paths = self._stability.poll(self._config.incoming_dir)
         except Exception:  # noqa: BLE001
             logger.exception("unexpected error while polling incoming directory")

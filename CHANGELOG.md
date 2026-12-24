@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Support multi-session PDF scans and private write checks with
+  `SMB1_MULTIPART_PDF=true`. Keep unfinished PDF fragments out of Drive.
+
 - Report where an authenticated SMB session stopped, including the last command
   code when available. The diagnostic omits packet data and exception messages.
 

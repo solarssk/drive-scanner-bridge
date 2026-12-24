@@ -108,3 +108,16 @@ def test_receiver_requires_credentials_before_listening(runtime, monkeypatch, ca
     error = capsys.readouterr().err
     assert "receiver dependencies" in error
     assert "private-marker" not in error
+
+
+def test_multipart_receiver(runtime, monkeypatch):
+    from contextlib import nullcontext
+    from dataclasses import replace
+
+    config, _, server = runtime
+    config = replace(config, multipart_pdf=True)
+    monkeypatch.setattr(main, "receiver_settings", lambda: (config, "private-marker"))
+    monkeypatch.setattr(main, "credentials", lambda password: nullcontext())
+    monkeypatch.setattr(main.Worker, "_write_heartbeat", lambda worker, status: worker.request_stop())
+    assert main.main(["receiver"]) == 0
+    assert server.call_args.args[1].probe is not None
