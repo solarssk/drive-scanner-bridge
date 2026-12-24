@@ -55,6 +55,7 @@ class IncomingFileWriter:
         self._ranges: list[tuple[int, int]] = []
         self._inbox_limit = max_inbox_bytes
         self._reserved = 0
+        self._requested_end: int | None = None
         self._temp = inbox / f".smb-{uuid4().hex}.partial"
         with locked_inbox(inbox):
             self._fd = os.open(self._temp, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
@@ -74,6 +75,20 @@ class IncomingFileWriter:
         if self._fd < 0:
             raise ProtocolError("transfer is closed")
 
+    def set_end(self, end: int) -> None:
+        """A zero-count core WRITE sets EOF. Never silently shorten a scan or publish an unwritten tail."""
+        self._ensure_open()
+        written = self._ranges[-1][1] if self._ranges else 0
+        if not max(written, self._requested_end or 0) <= end <= self._limit:
+            raise ProtocolError("unsupported scan resize")
+        self._reserve_to(end)
+        self._requested_end = end
+
+    def _reserve_to(self, end: int) -> None:
+        if end > self._reserved:
+            with locked_inbox(self.target.parent) as directory:
+                self._reserved = reserve(directory, self._fd, end, self._limit, self._inbox_limit)
+
     def write(self, offset: int, data: bytes, *, through: bool = False) -> None:
         self._ensure_open()
         try:
@@ -83,9 +98,7 @@ class IncomingFileWriter:
             if not data:
                 return
             ranges = _add_range(self._ranges, offset, end)
-            if end > self._reserved:
-                with locked_inbox(self.target.parent) as directory:
-                    self._reserved = reserve(directory, self._fd, end, self._limit, self._inbox_limit)
+            self._reserve_to(end)
             if os.pwrite(self._fd, data, offset) != len(data):
                 raise OSError("incomplete scan write")
             if through:
@@ -119,10 +132,12 @@ class IncomingFileWriter:
             os.link(self._temp, fallback)
             return fallback
 
-    def close_and_promote(self) -> Path:
+    def close_and_promote(self) -> Path | None:
         self._ensure_open()
         try:
-            if len(self._ranges) != 1 or self._ranges[0][0] != 0:
+            if not self._ranges and self._requested_end == 0:
+                return None  # Explicit empty probe. Discard its private staging file.
+            if len(self._ranges) != 1 or self._ranges[0][0] != 0 or self._ranges[0][1] < (self._requested_end or 0):
                 raise ProtocolError("empty or incomplete scan")
             os.ftruncate(self._fd, self._ranges[0][1])
             os.fsync(self._fd)

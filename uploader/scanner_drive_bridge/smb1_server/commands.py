@@ -6,6 +6,9 @@ from struct import Struct
 from .errors import ProtocolError
 from .wire import Block, Header, parse_blocks
 
+WRITE = 0x0B
+_CLASSIC = Struct("<HHIH")
+_COUNT = Struct("<H")
 WRITE_ANDX = 0x2F
 CLOSE = 0x04
 # MS-CIFS 2.2.4.43.1, 12-word form. Offsets include the 32-byte SMB header.
@@ -27,6 +30,16 @@ class Close:
     fid: int
 
 
+def _classic_write(block: Block, size: int) -> Write:
+    # MS-CIFS 2.2.4.12.1. The count appears in both the words and the data buffer.
+    if len(block.words) != _CLASSIC.size or not block.data.startswith(b"\x01"):
+        raise ProtocolError("invalid WRITE format")
+    fid, count, offset, _ = _CLASSIC.unpack(block.words)
+    if len(block.data) != count + 3 or size != 48 + count or _COUNT.unpack_from(block.data, 1)[0] != count:
+        raise ProtocolError("invalid WRITE length")
+    return Write(fid, offset, block.data[3:], False)
+
+
 def parse_file_request(packet: bytes) -> tuple[Header, Write | Close]:
     """Accept exactly one operation. Never partially execute an AndX chain."""
     header = Header.parse(packet)
@@ -36,6 +49,8 @@ def parse_file_request(packet: bytes) -> tuple[Header, Write | Close]:
     if len(blocks) != 1:
         raise ProtocolError("expected a standalone file operation")
     block = blocks[0]
+    if block.command == WRITE:
+        return header, _classic_write(block, len(packet))
     if block.command == CLOSE:
         if len(block.words) != _CLOSE.size or block.data or len(packet) != 32 + 1 + _CLOSE.size + 2:
             raise ProtocolError("invalid CLOSE")
@@ -54,6 +69,8 @@ def parse_file_request(packet: bytes) -> tuple[Header, Write | Close]:
     return header, Write(fid, offset, block.data[start - _BYTE_AREA:], bool(mode & 1))
 
 
-def write_reply(count: int) -> Block:
+def write_reply(command: int, count: int) -> Block:
+    if command == WRITE:
+        return Block(WRITE, _COUNT.pack(count), b"")
     # MS-CIFS 2.2.4.43.2: Available is 0xffff for a disk file.
     return Block(WRITE_ANDX, Struct("<BBHHHI").pack(0xFF, 0, 0, count, 0xFFFF, 0), b"")

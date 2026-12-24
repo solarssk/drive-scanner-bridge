@@ -56,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Handle classic SMB1 `WRITE` requests (0x0B) from scanners that set the file
+  length before sending data. Empty probes and incomplete scans stay out of Drive.
+
 - Protect newer scans that reuse a filename during local cleanup and
   [recover interrupted cleanup](docs/architecture.md#removing-a-confirmed-local-copy) on startup.
 

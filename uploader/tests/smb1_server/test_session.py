@@ -457,3 +457,60 @@ def test_deadline_during_close(tmp_path, monkeypatch, late_close):
     else:
         assert client.sendall.call_count == 6
         assert (tmp_path / "scan.pdf").read_bytes() == b"PDF"
+
+
+def core_write(tid, fid, offset=0, payload=b""):
+    words = pack("<HHIH", fid, len(payload), offset, 0)
+    return message(0x0B, words, pack("<BH", 1, len(payload)) + payload, tid=tid)
+
+
+def test_scanner_empty_probe_and_real_scan(tmp_path):
+    with session(tmp_path) as client:
+        tid, fid = start(client, disposition=5, access=0x112, options=0x40)
+        packet = core_write(tid, fid)
+        assert len(packet) == 48
+        assert parse_blocks(client.handle(packet)) == [Block(0x0B, bytes(2), b"")]
+        client.handle(close(tid, fid))
+        assert not list(tmp_path.iterdir())
+        fid = open_scan(client, tid)
+        client.handle(core_write(tid, fid, 6))
+        client.handle(write(tid, fid))
+        result = client.handle(core_write(tid, fid, 3, b"end"))
+        assert parse_blocks(result) == [Block(0x0B, pack("<H", 3), b"")]
+        client.handle(close(tid, fid))
+    assert (tmp_path / "scan.pdf").read_bytes() == b"PDFend"
+
+
+@pytest.mark.parametrize("offset", [0, 2, 1025, 65536])
+def test_core_write_rejects_truncation_and_oversize(tmp_path, offset):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(write(tid, fid))
+        request = core_write(tid, fid, offset)
+        with pytest.raises(ProtocolError):
+            client.handle(request)
+    assert not list(tmp_path.iterdir())
+
+
+def test_core_write_does_not_publish_unwritten_tail(tmp_path):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(core_write(tid, fid, 4))
+        client.handle(write(tid, fid))
+        request = close(tid, fid)
+        with pytest.raises(ProtocolError):
+            client.handle(request)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("index", [33, 35, 45, 46])
+def test_invalid_core_write_aborts_transfer(tmp_path, index):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(write(tid, fid))
+        packet = bytearray(core_write(tid, fid, 3, b"end"))
+        packet[index] ^= 1
+        request = bytes(packet)
+        with pytest.raises(ProtocolError):
+            client.handle(request)
+    assert not list(tmp_path.iterdir())

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 
-from .commands import CLOSE, WRITE_ANDX, Close, parse_file_request, write_reply
+from .commands import CLOSE, WRITE, WRITE_ANDX, Close, parse_file_request, write_reply
 from .errors import ProtocolError
 from .files import IncomingFileWriter
 from .framing import Reader, Transport, encode_message, next_message
@@ -50,8 +50,11 @@ class OpenFile:
             if isinstance(request, Close):
                 self.published = self._writer.close_and_promote()
                 return Block(CLOSE, b"", b"")
-            self._writer.write(request.offset, request.payload, through=self._through or request.through)
-            return write_reply(len(request.payload))
+            if header.command == WRITE and not request.payload:
+                self._writer.set_end(request.offset)
+            else:
+                self._writer.write(request.offset, request.payload, through=self._through or request.through)
+            return write_reply(header.command, len(request.payload))
         except (ProtocolError, OSError):
             self.abort()
             raise
@@ -200,7 +203,7 @@ class Session:
             writer = IncomingFileWriter(self._inbox, create.name, max_bytes=self._limit)
             tree.current = OpenFile(writer, uid=self._uid, tid=tree.tid, fid=fid, through=create.through)
             return create_reply(fid)
-        if block.command in (WRITE_ANDX, CLOSE) and tree.current is not None:
+        if block.command in (WRITE, WRITE_ANDX, CLOSE) and tree.current is not None:
             result = tree.current.handle(packet)
             if block.command == CLOSE:
                 tree.current = None
