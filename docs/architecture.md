@@ -1,6 +1,6 @@
 # Architecture
 
-**In short:** Samba receives the scan. The uploader waits for a stable file and sends it to Drive.
+**In short:** The built-in receiver publishes a scan after a successful close. The uploader waits for a stable file and sends it to Drive.
 SQLite records the result so the service can recover after a restart.
 
 **Trouble after a restart?** [Check an uncertain upload](#resolve-an-unverified-upload) before sending the file again.
@@ -38,11 +38,11 @@ at zero. A manual rescan made the file visible. The bridge needs no rescan.
 
 ## How a scan travels
 
-The two services share an inbox. Only the uploader talks to Drive.
+One process runs the receiver and upload worker. Only the worker talks to Drive.
 
 ```mermaid
 flowchart TD
-    scanner["Scanner"] -->|"SMB1"| smb["Samba"]
+    scanner["Scanner"] -->|"SMB1"| smb["SMB1 receiver"]
     smb --> inbox[("Private inbox")]
     inbox --> up["Uploader"]
     up <--> db[("SQLite history")]
@@ -51,16 +51,14 @@ flowchart TD
 
 | Component | Role |
 |---|---|
-| `smb1-printer` | A Samba container (`dperson/samba`) forced to the SMB1/NT1 dialect, because the scanner speaks nothing newer. It no longer mounts `/volume1/printer`. |
-| `scanner_incoming` | A Docker volume shared by both containers. Working storage only: files stay until the upload is confirmed. |
-| `drive-uploader` | This project's Python service. It watches `/incoming` and uploads to Synology Drive. |
-| `uploader_state` | A Docker volume with the SQLite ledger and the heartbeat file. |
-| Team Folder `printer` | A normal DSM shared folder. Only `drive-uploader` writes to it, through the Drive API. |
+| `drive-uploader` | One service accepts authenticated scans and sends completed files to Drive. |
+| `scanner_incoming` | Private queue at `/incoming`. Partial writes stay hidden. |
+| `uploader_state` | SQLite history and worker heartbeat at `/data`. |
+| Team Folder | Only the upload worker writes to the remote folder, through the Drive API. |
 
-**Network and privileges.** `drive-uploader` is not on `smb1_network`. It only needs
-outbound HTTPS to the DSM port of the NAS, so it stays off that network (least privilege)
-and reaches the NAS through the default Docker bridge. If your routing does not allow
-that, see [Troubleshooting](troubleshooting.md#drive-uploader-cannot-reach-the-nas).
+The receiver binds TCP 445 and 139 only on the scanner address. The same container
+also joins the project bridge for HTTPS. Check [routing](troubleshooting.md#drive-uploader-cannot-reach-the-nas)
+on hosts with more than one network.
 
 ## How a file is processed
 
@@ -218,16 +216,13 @@ attempt. Confirmed delivery resets the failure count.
 
 ## The scanner side
 
-The scanner configuration does not change. It connects to the same fixed `SMB1_STATIC_IP`
-over SMB1/NT1, with the same Samba compatibility settings as before:
+Use `printshare` and `prt01` on the fixed receiver address. The printer must support
+NTLMv2 with either extended or classic session setup. A write-only client can send a scan without
+listing the inbox. Mandatory signing and directory browsing are unsupported.
 
-- protocol fixed to NT1 for server and client
-- `ntlm auth` and `lanman auth` enabled
-- signing and encryption disabled
-- recycle bin disabled (`-r`)
-
-The one change is where the share is stored: `/share` is backed by the `scanner_incoming`
-volume instead of a bind mount to `/volume1/printer`.
+Up to four connections share an inbox limit of 1,000,000,000 bytes including partials.
+A scan can contain up to 100,000,000 bytes. Disconnecting before close aborts the write.
+The receiver publishes completed scans without overwriting an earlier file.
 
 ## Single-service rehearsal
 

@@ -9,11 +9,11 @@
 ## A scan did not arrive in Synology Drive
 
 Run these commands from the Compose project directory. In Portainer, open
-**Containers → Logs** for `smb1-printer` and `drive-uploader`.
+**Containers → Logs** for the `drive-uploader` service.
 
 ```bash
 docker compose ps
-docker compose logs --since 15m smb1 drive-uploader
+docker compose logs --since 15m drive-uploader
 ```
 
 | What you find | What to do next |
@@ -26,6 +26,16 @@ docker compose logs --since 15m smb1 drive-uploader
 
 An empty inbox can also mean the upload succeeded and the local copy was removed.
 Do not reset the upload history to force a retry.
+
+### The printer reports a login error
+
+Check the service log for `Classic NTLMv2 session accepted` or
+`Extended NTLMv2 session accepted`. Some printers reconnect after the first
+attempt. Check the last result before changing credentials.
+
+- No connection recorded? Verify the printer source IP, receiver address and firewall.
+- Setup rejected? Check `prt01`, the scanner password file and NTLMv2 support.
+- Session accepted? Check the share name and follow the file through the inbox and Drive.
 
 ## Symptoms
 
@@ -51,8 +61,8 @@ Do not reset the upload history to force a retry.
 no shell:
 
 ```bash
-docker exec drive-uploader python3 -m scanner_drive_bridge.main healthcheck
-docker exec drive-uploader python3 -c "print(open('/data/heartbeat.json').read())"
+docker compose exec drive-uploader python3 -m scanner_drive_bridge.main healthcheck
+docker compose exec drive-uploader python3 -c "print(open('/data/heartbeat.json').read())"
 ```
 
 In Portainer's console dialog, replace the pre-filled command (`/bin/sh`) with `python3` to
@@ -71,8 +81,7 @@ from scanner_drive_bridge.main import run_healthcheck; run_healthcheck()
 
 **Symptom.** Connection errors to the DSM address at startup.
 
-**Cause.** The uploader is intentionally not on `smb1_network`. It reaches the DSM port
-over the default Docker bridge network, and some network setups do not allow that.
+**Cause.** The container has two network interfaces. If the NAS name resolves to the host on a macvlan subnet, the receiver may have no route to it. A healthy local listener does not prove that Drive is reachable.
 
 **Fix.** Check the configured DSM hostname, port and outbound route from the
 Docker bridge. Allow the uploader to reach the DSM HTTPS port. Keep the scanner

@@ -50,8 +50,8 @@ def _parse_chain(packet: bytes, blocks: list[Block]) -> tuple[Block | None, int]
     return tree, offset
 
 
-def _validate_strings(setup: Block, unicode: bool) -> None:
-    # MS-CIFS 2.2.4.53.1. Skip both opaque fields without retaining their contents.
+def _validate_strings(setup: Block, unicode: bool) -> tuple[str, str]:
+    # MS-CIFS 2.2.4.53.1. Account and domain follow both response fields.
     first, second = unpack_from("<HH", setup.words, 14)
     start = first + second
     if start > len(setup.data):
@@ -67,6 +67,16 @@ def _validate_strings(setup: Block, unicode: bool) -> None:
     # Account, primary domain, native OS and LAN manager. Empty fields are possible.
     if text.count("\0") != 4 or not text.endswith("\0"):
         raise ProtocolError("invalid session setup strings")
+    account, domain, _ = text.split("\0", 2)
+    return account, domain
+
+
+def classic_fields(packet: bytes) -> tuple[str, str, bytes]:
+    """Called by Session.establish only after structural validation."""
+    block = parse_blocks(packet)[0]
+    account, domain = _validate_strings(block, bool(Header.parse(packet).flags2 & _UNICODE))
+    first, second = unpack_from("<HH", block.words, 14)
+    return account, domain, block.data[first:first + second]
 
 
 def setup_reply(header: Header) -> Block:

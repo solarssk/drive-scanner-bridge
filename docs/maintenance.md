@@ -125,9 +125,7 @@ reports would block those contributions.
   by hand.
 - Every entry has a `cooldown` of 7 days, so a version published minutes ago is not proposed
   before it has had time to be pulled if it was compromised. Security updates ignore it.
-- `docker-compose.yml` is not watched on purpose: its only third-party image is
-  `dperson/samba:latest`, a floating tag Dependabot cannot track, and the 1.0.0 plan removes that
-  container.
+- `docker-compose.yml` is not watched on purpose: the release PR sets the project image tag.
 - Dependabot PRs skip the Sonar and Codecov jobs. They need no extra secrets.
 - Verify every new action SHA first. See [Pinning actions](#pinning-actions).
 

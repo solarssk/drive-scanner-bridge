@@ -69,7 +69,7 @@ def test_refuse_other_principals(monkeypatch, tmp_path, principal):
     module = SimpleNamespace(OID=SimpleNamespace(from_int_seq=lambda _: "ntlm"))
     monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
     monkeypatch.setattr(auth, "_acceptor", lambda _: ctx)
-    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.DIRECT)
+    auth.AuthenticatedHandler(tmp_path, bytes(16), "synthetic")(client, Transport.DIRECT)
     reply = Header.parse(client.sendall.call_args.args[0][4:])
     assert reply.status == 0xC000006D
     assert reply.uid == 0
@@ -111,7 +111,7 @@ def test_session_starts_only_after_final_token(monkeypatch, tmp_path, flags, pri
     source = BytesIO(b"".join(map(encode_message, [offer(flags), setup(flags=flags), setup(42, flags=flags)])))
     client = Mock()
     client.recv.side_effect = source.read
-    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.DIRECT)
+    auth.AuthenticatedHandler(tmp_path, bytes(16), "synthetic")(client, Transport.DIRECT)
     replies = [Header.parse(call.args[0][4:]) for call in client.sendall.call_args_list]
     assert [(r.uid, r.status) for r in replies] == [(0, 0), (42, 0xC0000016), (42, 0)]
     session.assert_called_once_with(uid=42, share="printshare", inbox=tmp_path, max_bytes=auth.MAX_SCAN_BYTES)
@@ -124,17 +124,76 @@ def test_missing_gssapi_reports_configuration_error(monkeypatch):
         pytest.fail("started without GSSAPI")
 
 
-def test_netbios_refuses_classic_setup_before_acceptor(monkeypatch, tmp_path):
+def test_netbios_refuses_required_signing_before_acceptor(monkeypatch, tmp_path):
     from scanner_drive_bridge.smb1_server.netbios import encode_name
 
     prefix = b"\x81\0\0D" + encode_name("server", 32) + encode_name("scanner", 0)
-    source = BytesIO(prefix + encode_message(offer(0)))
+    source = BytesIO(prefix + encode_message(offer(0x10)))
     client = Mock()
     client.recv.side_effect = source.read
     module = Mock()
     monkeypatch.setattr(auth.importlib, "import_module", lambda _: module)
-    auth.AuthenticatedHandler(tmp_path, bytes(16))(client, Transport.NETBIOS)
+    auth.AuthenticatedHandler(tmp_path, bytes(16), "synthetic")(client, Transport.NETBIOS)
     positive, refusal = client.sendall.call_args_list
     assert positive.args[0] == auth.POSITIVE_RESPONSE
-    assert refusal.args[0] == auth._offer(offer(0), bytes(16))[0]
+    assert refusal.args[0] == auth._offer(offer(0x10), bytes(16))[0]
     module.Credentials.assert_not_called()
+
+
+def classic(response, user="prt01", domain="WORKGROUP", unicode=False, tree=False):
+    lm = bytes(24)
+    fields = f"{user}\0{domain}\0scanner\0test\0"
+    data = lm + response
+    if unicode and (61 + len(data)) % 2:
+        data += b"\0"
+    data += fields.encode("utf-16-le" if unicode else "ascii")
+    words = pack("<14xHH8x", len(lm), len(response))
+    blocks = [Block(0x73, words, data)]
+    if tree:
+        blocks.append(Block(0x75, bytes(6) + b"\1\0", b"\0\\\\scanner\\printshare\0A:\0"))
+    return encode_blocks(Header(0x73, flags2=0xC000 if unicode else 0x4000), blocks)
+
+
+@pytest.mark.parametrize("user,domain", [("", ""), ("other", ""), ("prt01", "OTHER")])
+def test_classic_requires_scanner_identity(user, domain):
+    assert auth._classic_uid(classic(bytes(48), user, domain), bytes(8), "synthetic") is None
+
+
+@pytest.mark.parametrize("response", [b"", bytes(24), bytes(48), bytes(16) + b"\1\1" + bytes(29) + b"x"])
+def test_classic_refuses_invalid_response(tmp_path, response):
+    client = Mock()
+    source = BytesIO(encode_message(offer(0x4000)) + encode_message(classic(response, tree=True)))
+    client.recv.side_effect = source.read
+    handler = auth.AuthenticatedHandler(tmp_path, bytes(16), "private-marker")
+    assert "private-marker" not in repr(handler)
+    handler(client, Transport.DIRECT)
+    reply = Header.parse(client.sendall.call_args.args[0][4:])
+    assert reply.status == 0xC000006D
+    assert reply.uid == 0
+    assert reply.tid == 0
+
+
+@pytest.mark.parametrize("unicode,domain", [(True, ""), (False, "WORKGROUP")])
+def test_classic_binds_session_to_fresh_challenge(tmp_path, monkeypatch, unicode, domain):
+    import hmac
+
+    # Synthetic key substitutes for the image-only provider. CI uses a real SMB client.
+    provider = Mock()
+    provider.new.return_value.digest.return_value = bytes(16)
+    monkeypatch.setattr(auth.importlib, "import_module", lambda _: provider)
+    challenge = b"testonly"
+    monkeypatch.setattr(auth.secrets, "token_bytes", lambda _: challenge)
+    blob = b"\1\1" + bytes(30)
+    key = hmac.digest(bytes(16), ("PRT01" + domain).encode("utf-16-le"), "md5")
+    response = hmac.digest(key, challenge + blob, "md5") + blob
+    packet = classic(response, "PrT01", domain, unicode, tree=not unicode)
+    assert auth._classic_uid(packet, bytes(8), "synthetic") is None
+    source = BytesIO(encode_message(offer(0xC000 if unicode else 0x4000)) + encode_message(packet))
+    client = Mock()
+    client.recv.side_effect = source.read
+    auth.AuthenticatedHandler(tmp_path, bytes(16), "synthetic")(client, Transport.DIRECT)
+    reply = Header.parse(client.sendall.call_args.args[0][4:])
+    assert reply.status == 0
+    assert 0 < reply.uid < 65535
+    assert bool(reply.tid) == (not unicode)
+    provider.new.assert_called_with("synthetic".encode("utf-16-le"))

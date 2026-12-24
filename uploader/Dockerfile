@@ -40,12 +40,12 @@ RUN echo 'bridge:x:100:' >> /etc/group \
  && mkdir -p /incoming /data \
  && chown -R 1048:100 /incoming /data
 
-# Optional receiver test target. BuildKit skips this stage for the default image.
+# Native authentication dependencies. BuildKit skips this stage for the uploader-only target.
 FROM builder AS receiver-deps
 WORKDIR /packages
 RUN grep -qx 'VERSION_CODENAME=trixie' /etc/os-release \
  && apt-get update \
- && apt-get download python3-gssapi python3-decorator gss-ntlmssp libwbclient0 \
+ && apt-get download python3-pycryptodome python3-gssapi python3-decorator gss-ntlmssp libwbclient0 \
       libunistring5 libbsd0 libmd0 openssl-provider-legacy \
  && for package in *.deb; do dpkg-deb -x "$package" /receiver || exit 1; done
 
@@ -75,13 +75,13 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
 
 ENTRYPOINT ["python3", "-m", "scanner_drive_bridge.main"]
 
-# Explicitly select --target receiver. No host ports or scanner secrets in the image.
+FROM runtime AS uploader
+
+# Default and release image. No host ports or scanner secrets in the image.
 FROM runtime AS receiver
 COPY --from=receiver-deps /receiver/usr/lib/ /usr/lib/
 COPY --from=receiver-deps /receiver/etc/gss/mech.d/ /etc/gss/mech.d/
 COPY --from=receiver-deps /receiver/usr/share/doc/ /usr/share/doc/
 ENV PYTHONPATH=/deps:/usr/lib/python3/dist-packages
-RUN ["python3", "-c", "import gssapi; assert gssapi.OID.from_int_seq('1.3.6.1.4.1.311.2.2.10') in gssapi.raw.indicate_mechs()"]
+RUN ["python3", "-c", "import gssapi; from Cryptodome.Hash import MD4; MD4.new().digest(); assert gssapi.OID.from_int_seq('1.3.6.1.4.1.311.2.2.10') in gssapi.raw.indicate_mechs()"]
 CMD ["receiver"]
-
-FROM runtime AS uploader
