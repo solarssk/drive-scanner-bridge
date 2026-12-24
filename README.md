@@ -41,6 +41,16 @@ You need Docker, an isolated network called `smb1_network`, and the Team Folder
 
 **Success** means you can open the complete page in Synology Drive. A healthy container alone cannot confirm delivery.
 
+## Scanner compatibility
+
+| Scanner | Firmware | Verified on the built-in receiver | Still to verify |
+|---|---|---|---|
+| Canon MAXIFY MB5100 series | 4.020 | SMB1 on TCP 445, classic NTLMv2 login, share access and file creation | Complete PDF delivery to Drive |
+
+This printer sends a zero-byte `WRITE` to resize its open file after writing data.
+Only the private staging file can change. [Test a complete page](docs/deployment.md#send-your-first-scan)
+before retiring Samba.
+
 ## Configuration
 
 | I want to… | Where to start |
