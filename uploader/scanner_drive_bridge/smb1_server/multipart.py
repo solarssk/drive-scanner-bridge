@@ -64,7 +64,8 @@ def _claim(folder: Path, name: str) -> Path:
         if len(matches) != 1:
             raise ProtocolError("no unique staged scan")
         path = matches[0]
-        held = path.with_name(".held-" + path.name[5:])
+        # The staging name can already occupy all 255 bytes. Keep the held copy independent of the leaf.
+        held = path.with_name(f".held-{uuid4().hex}.pdf")
         path.rename(held)
         os.fsync(directory)
         return held

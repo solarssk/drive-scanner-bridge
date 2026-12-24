@@ -679,3 +679,23 @@ def test_reject_long_pdf_before_open(tmp_path):
     with pytest.raises(ProtocolError):
         MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=False)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("stem", ["a" * 213, "ą" * 106 + "a"])
+def test_maximum_pdf_name_survives_reopen(tmp_path, stem):
+    name = stem + ".pdf"
+    assert len(name.encode("utf-8")) == 217
+    probe = Probe()
+    header = b"%PDF-1.3\n"
+    footer = b"xref\nstartxref\n9\n%%EOF"
+    with MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=False) as first:
+        first.write(0, header)
+        first.close_and_promote()
+    with MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=True) as second:
+        assert second.initial_size == len(header)
+        second.write(second.initial_size, footer)
+        second.close_and_promote()
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert list(tmp_path.iterdir()) == [tmp_path / name]
+    assert (tmp_path / name).read_bytes() == header + footer
