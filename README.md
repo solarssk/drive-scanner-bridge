@@ -47,8 +47,8 @@ You need Docker, an isolated network called `smb1_network`, and the Team Folder
 |---|---|---|---|
 | Canon MAXIFY MB5100 series | 4.020 | SMB1 on TCP 445, classic NTLMv2 login, share access and file creation | Complete PDF delivery to Drive |
 
-This printer sends a zero-byte `WRITE` after opening a file. The receiver accepts
-that request and keeps empty probes out of Drive. [Test a complete page](docs/deployment.md#send-your-first-scan)
+This printer sends a zero-byte `WRITE` to resize its open file after writing data.
+Only the private staging file can change. [Test a complete page](docs/deployment.md#send-your-first-scan)
 before retiring Samba.
 
 ## Configuration

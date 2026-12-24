@@ -76,12 +76,18 @@ class IncomingFileWriter:
             raise ProtocolError("transfer is closed")
 
     def set_end(self, end: int) -> None:
-        """A zero-count core WRITE sets EOF. Never silently shorten a scan or publish an unwritten tail."""
+        """Set EOF only on this handle's private staging file."""
         self._ensure_open()
-        written = self._ranges[-1][1] if self._ranges else 0
-        if not max(written, self._requested_end or 0) <= end <= self._limit:
+        if not 0 <= end <= self._limit:
             raise ProtocolError("unsupported scan resize")
-        self._reserve_to(end)
+        if end < self._reserved:
+            with locked_inbox(self.target.parent):
+                os.ftruncate(self._fd, end)
+            self._reserved = end
+            # A later extension must receive fresh bytes for the discarded range.
+            self._ranges = [(a, min(b, end)) for a, b in self._ranges if a < end]
+        else:
+            self._reserve_to(end)
         self._requested_end = end
 
     def _reserve_to(self, end: int) -> None:

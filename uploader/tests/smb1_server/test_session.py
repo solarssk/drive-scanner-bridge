@@ -481,8 +481,35 @@ def test_scanner_empty_probe_and_real_scan(tmp_path):
     assert (tmp_path / "scan.pdf").read_bytes() == b"PDFend"
 
 
-@pytest.mark.parametrize("offset", [0, 2, 1025, 65536])
-def test_core_write_rejects_truncation_and_oversize(tmp_path, offset):
+@pytest.mark.parametrize("end", [0, 1, 2])
+def test_core_write_shrinks_private_file(tmp_path, end):
+    original = tmp_path / "scan.pdf"
+    original.write_bytes(b"existing")
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(write(tid, fid))
+        client.handle(core_write(tid, fid, end))
+        assert next(tmp_path.glob("*.partial")).stat().st_size == end
+        client.handle(core_write(tid, fid, end, b"new"))
+        client.handle(close(tid, fid))
+    assert next(tmp_path.glob("scan-*.pdf")).read_bytes() == b"PDF"[:end] + b"new"
+    assert original.read_bytes() == b"existing"
+
+
+def test_extended_file_requires_new_bytes_after_shrink(tmp_path):
+    with session(tmp_path) as client:
+        tid, fid = start(client)
+        client.handle(write(tid, fid))
+        client.handle(core_write(tid, fid, 1))
+        client.handle(core_write(tid, fid, 3))
+        request = close(tid, fid)
+        with pytest.raises(ProtocolError):
+            client.handle(request)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("offset", [1025, 65536])
+def test_core_write_rejects_oversize(tmp_path, offset):
     with session(tmp_path) as client:
         tid, fid = start(client)
         client.handle(write(tid, fid))
