@@ -8,7 +8,7 @@ import secrets
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from socket import socket
 from struct import pack, unpack_from
@@ -22,6 +22,7 @@ from .handler import _TimedStream
 from .inbox import MAX_SCAN_BYTES
 from .negotiate import _CAPABILITIES, _FILETIME_EPOCH, _NT_RESPONSE, NEGOTIATE, NO_DIALECT, negotiate, select_dialect
 from .netbios import POSITIVE_RESPONSE, read_session_request
+from .probe import Probe
 from .setup import SESSION_SETUP, classic_fields
 from .wire import Block, Header, encode_blocks, parse_blocks
 
@@ -145,6 +146,11 @@ class AuthenticatedHandler:
     guid: bytes
     password: str = field(repr=False)
 
+    probe: Probe | None = None
+
+    def with_multipart(self) -> "AuthenticatedHandler":
+        return replace(self, probe=Probe())
+
     def _classic(self, packet: bytes, stream: _TimedStream, transport: Transport) -> None:
         offer = negotiate(packet)
         stream.sendall(encode_message(offer.reply))
@@ -164,6 +170,7 @@ class AuthenticatedHandler:
         with session:
             _LOG.info("Classic NTLMv2 session accepted on port %d", transport.value)
             stream.sendall(encode_message(reply))
+            session.probe = self.probe
             session.serve(stream, transport, stream.sendall)
 
     def __call__(self, client: socket, transport: Transport) -> None:
@@ -199,5 +206,6 @@ class AuthenticatedHandler:
             if ctx.complete:
                 _LOG.info("Extended NTLMv2 session accepted on port %d", transport.value)
                 session = Session(uid=uid, share="printshare", inbox=self.inbox, max_bytes=MAX_SCAN_BYTES)
+                session.probe = self.probe
                 session.serve(stream, transport, stream.sendall)
                 return

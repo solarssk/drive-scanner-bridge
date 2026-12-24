@@ -20,6 +20,7 @@ services:
     environment:
       SMB1_STATIC_IP: ${SMB1_STATIC_IP:?Set the receiver IPv4 address}
       SMB1_SCANNER_IP: ${SMB1_SCANNER_IP:?Set the printer IPv4 address}
+      SMB1_MULTIPART_PDF: ${SMB1_MULTIPART_PDF:-false}
       SMB1_PASSWORD_FILE: ${SMB1_PASSWORD_FILE:-/run/secrets/smb1_password}
       SYNOLOGY_HOST: ${SYNOLOGY_HOST:?SYNOLOGY_HOST must be set in .env}
       SYNOLOGY_USERNAME: ${SYNOLOGY_USERNAME:-prt01}

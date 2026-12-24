@@ -135,6 +135,7 @@ The 0.1.7 image and its separate Samba service do not enforce these rules.
 |---|---|---|
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
 | `SMB1_SCANNER_IP` | Required | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
+| `SMB1_MULTIPART_PDF` | `false` | Enable for Canon MAXIFY multi-session PDF scans. See [scanner compatibility](../README.md#scanner-compatibility). |
 | `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers

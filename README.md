@@ -43,13 +43,24 @@ You need Docker, an isolated network called `smb1_network`, and the Team Folder
 
 ## Scanner compatibility
 
-| Scanner | Firmware | Verified on the built-in receiver | Still to verify |
+| Scanner | Firmware | Hardware test | Status |
 |---|---|---|---|
-| Canon MAXIFY MB5100 series | 4.020 | SMB1 on TCP 445, classic NTLMv2 login, share access and file creation | Complete PDF delivery to Drive |
+| Canon MAXIFY MB5100 series | 4.020 | SMB1 on TCP 445, NTLMv2, 2 and 10 pages | PDF hashes matched on the experimental receiver. Packaged build pending verification. |
 
-This printer sends a zero-byte `WRITE` to resize its open file after writing data.
-Only the private staging file can change. [Test a complete page](docs/deployment.md#send-your-first-scan)
-before retiring Samba.
+Set `SMB1_MULTIPART_PDF=true` for this scanner. It closes the PDF between
+pages and opens it again in another session. Allow a minute after the last
+close, plus the normal upload delay. Keep pauses under a minute. A complete
+page can look like the end of the job.
+
+The receiver checks the classic PDF header, cross-reference offset and end
+marker. It does not parse the entire document. Use this mode only with scanners
+that produce classic PDF cross-reference tables. Limit PDF names to 217 UTF-8 bytes. A one-byte write check is
+kept in memory, without exposing other files to the scanner.
+
+If a PDF is missing, check the inbox for hidden `.dsb-*` files waiting for
+completion and `.held-*` copies from interrupted writes. They count toward
+the inbox limit. Stop the receiver and back up the inbox before manual recovery.
+[Test a complete page](docs/deployment.md#send-your-first-scan) before retiring Samba.
 
 ## Configuration
 

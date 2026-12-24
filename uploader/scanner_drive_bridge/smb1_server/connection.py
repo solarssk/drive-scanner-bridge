@@ -10,6 +10,8 @@ from .commands import CLOSE, WRITE, WRITE_ANDX, Close, parse_file_request, write
 from .errors import ProtocolError
 from .files import IncomingFileWriter
 from .framing import Reader, Transport, encode_message, next_message
+from .multipart import MultipartWriter
+from .probe import DELETE, FIND, FIND_CLOSE, Probe
 from .setup import parse_setup, setup_reply
 from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
 from .wire import Block, Header, encode_blocks, parse_blocks
@@ -84,6 +86,7 @@ class Session:
         self._tree: Tree | None = None
         self._next_id = 1
         self._closed = False
+        self.probe: Probe | None = None
 
     @classmethod
     def establish(
@@ -191,6 +194,8 @@ class Session:
             tree.abort()
             self._tree = None
             return Block(TREE_DISCONNECT, b"", b""), 0
+        if self.probe and not tree.current and header.flags2 & 0x8000 and block.command in (FIND, FIND_CLOSE, DELETE):
+            return self.probe.handle(block)
         if block.command == LOCKING:
             # STATUS_NOT_SUPPORTED or the legacy ERRSRV/ERRnosupport equivalent.
             return Block(LOCKING, b"", b""), 0xC00000BB if header.flags2 & 0x4000 else 0xFFFF0002
@@ -198,11 +203,16 @@ class Session:
 
     def _dispatch_file(self, tree: Tree, header: Header, block: Block, packet: bytes) -> Block:
         if block.command == NT_CREATE and tree.current is None:
-            create = parse_create(header, block)
+            create = parse_create(header, block, multipart=self.probe is not None)
             fid = self._allocate()
-            writer = IncomingFileWriter(self._inbox, create.name, max_bytes=self._limit)
+            writer: IncomingFileWriter
+            if self.probe:
+                writer = MultipartWriter(self._inbox, create.name, max_bytes=self._limit,
+                                         probe=self.probe, reopen=create.reopen)
+            else:
+                writer = IncomingFileWriter(self._inbox, create.name, max_bytes=self._limit)
             tree.current = OpenFile(writer, uid=self._uid, tid=tree.tid, fid=fid, through=create.through)
-            return create_reply(fid)
+            return create_reply(fid, writer.initial_size if isinstance(writer, MultipartWriter) else 0)
         if block.command in (WRITE, WRITE_ANDX, CLOSE) and tree.current is not None:
             result = tree.current.handle(packet)
             if block.command == CLOSE:

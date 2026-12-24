@@ -9,7 +9,9 @@ from scanner_drive_bridge.smb1_server.connection import Session
 from scanner_drive_bridge.smb1_server.errors import ProtocolError
 from scanner_drive_bridge.smb1_server.framing import Transport, encode_message, read_frame
 from scanner_drive_bridge.smb1_server.handler import ScannerHandler
+from scanner_drive_bridge.smb1_server.multipart import MultipartWriter, publish_ready
 from scanner_drive_bridge.smb1_server.netbios import POSITIVE_RESPONSE, encode_name
+from scanner_drive_bridge.smb1_server.probe import Probe
 from scanner_drive_bridge.smb1_server.wire import Block, Header, encode_blocks, parse_blocks
 
 
@@ -541,3 +543,159 @@ def test_invalid_core_write_aborts_transfer(tmp_path, index):
         with pytest.raises(ProtocolError):
             client.handle(request)
     assert not list(tmp_path.iterdir())
+
+
+def find(name):
+    params = pack("<4HI", 0, 8, 0, 260, 0) + (name + "\0").encode("utf-16-le")
+    words = pack("<4H", len(params), 0, 10, 7676) + bytes(10) + pack("<4H", len(params), 66, 0, 0) + bytes([1, 0, 1, 0])
+    return Block(50, words, b"\0" + params)
+
+
+def test_virtual_probe(tmp_path):
+    probe = Probe()
+    s = session(tmp_path)
+    s.probe = probe
+    tid, fid = start(s, name="abc.tmpx")
+    s.handle(write(tid, fid))
+    s.handle(core_write(tid, fid, 1))
+    s.handle(close(tid, fid))
+    assert not list(tmp_path.iterdir())
+    other = session(tmp_path)
+    other.probe = probe
+    tid = Header.parse(other.handle(connect())).tid
+    b = find("\\abc.tmpx")
+    response = other.handle(message(50, b.words, b.data, tid=tid, flags2=0xc041))
+    assert parse_blocks(response)[0].data.endswith("abc.tmpx".encode("utf-16-le"))
+    assert probe.handle(find("*"))[1] != 0
+    assert probe.handle(Block(52, b"\1\0", b""))[1] == 0
+    delete = Block(6, bytes(2), b"\4" + "\\abc.tmpx\0".encode("utf-16-le"))
+    assert probe.handle(delete)[1] == 0
+    assert probe.handle(delete)[1] != 0
+    assert probe.handle(b)[1] != 0
+
+
+def test_invalid_queries():
+    probe = Probe()
+    probe.record("abc.pdf")
+    b = find("abc.pdf")
+    for pos in (0, 4, 6, 20, 28):
+        words = bytearray(b.words)
+        words[pos:pos + 2] = bytes(2)
+        bad = Block(50, bytes(words), b.data)
+        with pytest.raises(ProtocolError):
+            probe.handle(bad)
+    for data in (b"\4\xff", b"\4a\0", b""):
+        bad = Block(6, bytes(2), data)
+        with pytest.raises(ProtocolError):
+            probe.handle(bad)
+
+
+def age(folder):
+    for path in folder.glob(".dsb-*"):
+        os.utime(path, (1, 1))
+
+
+def test_fragment_restart_and_resume(tmp_path):
+    payload = b"%PDF-1.3\n".ljust(389)
+    footer = b"xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n389\n%%EOF\n"
+    for disposition, offset, part in [(5, 0, payload), (1, 389, footer)]:
+        s = session(tmp_path)
+        s.probe = Probe()
+        tid = Header.parse(s.handle(connect())).tid
+        reply = s.handle(create(tid, disposition=disposition))
+        words = parse_blocks(reply)[0].words
+        assert unpack_from("<Q", words, 55)[0] == offset
+        fid = unpack_from("<H", words, 5)[0]
+        s.handle(core_write(tid, fid, offset, part))
+        s.handle(close(tid, fid))
+        s.close()
+        publish_ready(tmp_path)
+        assert not (tmp_path / "scan.pdf").exists()
+        age(tmp_path)
+        publish_ready(tmp_path)
+        if not offset:
+            assert not (tmp_path / "scan.pdf").exists()
+    assert (tmp_path / "scan.pdf").read_bytes() == payload + footer
+
+
+def test_interrupted_reopen_keeps_previous_private(tmp_path):
+    def writer(reopen):
+        return MultipartWriter(tmp_path, "same.pdf", max_bytes=2048, probe=Probe(), reopen=reopen)
+
+    with pytest.raises(ProtocolError):
+        writer(True)
+    with writer(False) as first:
+        first.write(0, b"partial")
+        first.close_and_promote()
+    with writer(True) as second:
+        second.write(7, b"never closed")
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert next(tmp_path.glob(".held-*")).read_bytes() == b"partial"
+    assert not (tmp_path / "same.pdf").exists()
+
+
+def test_reused_name_never_overwrites(tmp_path):
+    target = tmp_path / "same.pdf"
+    target.write_bytes(b"old")
+    pdf = b"%PDF-1.3\nxref\nstartxref\n9\n%%EOF"
+    for data in [b"bad", pdf, pdf + b"\n"]:
+        with MultipartWriter(tmp_path, target.name, max_bytes=2048, probe=Probe(), reopen=False) as writer:
+            writer.write(0, data)
+            writer.close_and_promote()
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert target.read_bytes() == b"old"
+    assert next(tmp_path.glob(".held-*")).read_bytes() == b"bad"
+    assert len(list(tmp_path.glob("scan-*.pdf"))) == 2
+
+
+@pytest.mark.parametrize("occupied", ["original", "fallback", "both"])
+def test_restart_during_publication(tmp_path, occupied):
+    pdf = b"%PDF-1.3\nxref\nstartxref\n9\n%%EOF"
+    staged = tmp_path / (".dsb-" + "a" * 32 + "-scan.pdf")
+    staged.write_bytes(pdf)
+    original = tmp_path / "scan.pdf"
+    fallback = tmp_path / ("scan-" + "a" * 32 + ".pdf")
+    if occupied == "original":
+        os.link(staged, original)
+    else:
+        original.write_bytes(b"old")
+        if occupied == "fallback":
+            os.link(staged, fallback)
+        else:
+            fallback.write_bytes(b"unrelated")
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert not staged.exists()
+    assert [p.read_bytes() for p in tmp_path.iterdir()].count(pdf) == 1
+    if occupied == "both":
+        assert fallback.read_bytes() == b"unrelated"
+
+
+def test_reject_long_pdf_before_open(tmp_path):
+    name = "ą" * 107 + ".pdf"
+    probe = Probe()
+    with pytest.raises(ProtocolError):
+        MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=False)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("stem", ["a" * 213, "ą" * 106 + "a"])
+def test_maximum_pdf_name_survives_reopen(tmp_path, stem):
+    name = stem + ".pdf"
+    assert len(name.encode("utf-8")) == 217
+    probe = Probe()
+    header = b"%PDF-1.3\n"
+    footer = b"xref\nstartxref\n9\n%%EOF"
+    with MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=False) as first:
+        first.write(0, header)
+        first.close_and_promote()
+    with MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=True) as second:
+        assert second.initial_size == len(header)
+        second.write(second.initial_size, footer)
+        second.close_and_promote()
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert list(tmp_path.iterdir()) == [tmp_path / name]
+    assert (tmp_path / name).read_bytes() == header + footer

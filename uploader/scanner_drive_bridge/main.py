@@ -76,7 +76,10 @@ def main(
         if argv == ["receiver"]:
             network = ScannerNetwork.from_env()
             config, password = receiver_settings()
-            receiver = SMB1Server(network, AuthenticatedHandler(config.incoming_dir, secrets.token_bytes(16), password))
+            handler = AuthenticatedHandler(config.incoming_dir, secrets.token_bytes(16), password)
+            if config.multipart_pdf:
+                handler = handler.with_multipart()
+            receiver = SMB1Server(network, handler)
         else:
             config = Config.from_env()
             if admit is not None:
