@@ -46,7 +46,7 @@ flowchart TD
 | `test` (`Unit tests`) | Installs the hash-locked dev tools, then ruff, mypy, pytest with coverage, `pip-audit`, and a lock-consistency check |
 | `sonar` (`Sonar`) | Checks token presence, runs SonarQube Cloud and waits for the quality gate. |
 | `codecov` (`Codecov`) | Uploads coverage and test results independently. Either upload can fail the job. |
-| `build-image` (`Build uploader image`) | Tests the packaged client, IP handoff and receiver. Trivy blocks fixable CRITICAL findings. |
+| `build-image` (`Build uploader image`) | Builds uploader and receiver images. Tests IP handoff, rejected logins and authenticated transfers on both ports. Trivy blocks fixable CRITICAL findings in either image. |
 | `compose-lint` (`Validate docker-compose.yml`) | Renders both layouts and checks the isolated service configuration |
 | `lint-workflows` (`Lint workflows (actionlint, zizmor)`) | `actionlint` for correctness (with `shellcheck`), `zizmor` for safety. Both are pinned; `actionlint` is checksum-verified. |
 | `secret-scan` (`Secret scan (gitleaks)`) | `gitleaks`, scoped to the commits the run introduces, checksum-verified |

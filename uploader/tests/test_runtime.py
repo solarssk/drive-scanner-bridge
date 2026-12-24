@@ -93,3 +93,18 @@ def test_worker_failure_stops_receiver(runtime, monkeypatch):
         main.main([], admit=admit)
     server.return_value.stop.assert_called_once()
     client.close.assert_called_once()
+
+
+def test_receiver_requires_credentials_before_listening(runtime, monkeypatch, capsys):
+    config, client, server = runtime
+    monkeypatch.setattr(main, "receiver_settings", lambda: (config, "private-marker"))
+    store = Mock(side_effect=OSError("private-marker"))
+    monkeypatch.setattr(main, "credentials", store)
+    assert main.main(["receiver"]) == 1
+    store.assert_called_once_with("private-marker")
+    assert isinstance(server.call_args.args[1], main.AuthenticatedHandler)
+    server.return_value.start.assert_not_called()
+    client.login.assert_not_called()
+    error = capsys.readouterr().err
+    assert "receiver dependencies" in error
+    assert "private-marker" not in error

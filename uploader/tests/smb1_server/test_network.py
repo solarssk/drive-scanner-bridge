@@ -133,3 +133,13 @@ def test_deployment_rejects_invalid_paths(deployment, destination, monkeypatch, 
     monkeypatch.setenv("SYNOLOGY_DESTINATION", destination)
     assert main(["--deployment"]) == 1
     assert "SYNOLOGY_DESTINATION" in capsys.readouterr().err
+
+
+def test_deployment_rejects_scanner_password_with_colon(deployment, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    (deployment / "SMB1_PASSWORD_FILE").write_text("private:marker")
+    assert main(["--deployment"]) == 1
+    error = capsys.readouterr().err
+    assert "without a colon" in error
+    assert "private:marker" not in error

@@ -287,13 +287,20 @@ class Config:
         )
 
 
-def validate_receiver_deployment() -> None:
+def receiver_settings() -> tuple[Config, str]:
     """Check local prerequisites without connecting to Drive or enabling SMB."""
     scanner_password = _password_file("SMB1_PASSWORD_FILE", "/run/secrets/smb1_password")
     config = Config.from_env(require_password_file=True)
+    if ":" in scanner_password or scanner_password.splitlines() != [scanner_password]:
+        raise ConfigError("SMB1_PASSWORD_FILE must contain one line without a colon")
     if scanner_password == config.synology_password:
         raise ConfigError("use different passwords for the scanner and Drive")
     destination = config.synology_destination
     parts = destination.rstrip("/").split("/")
     if len(parts) < 2 or parts[0] or any(part in {"", ".", ".."} for part in parts[1:]):
         raise ConfigError("SYNOLOGY_DESTINATION must be an absolute folder path")
+    return config, scanner_password
+
+
+def validate_receiver_deployment() -> None:
+    receiver_settings()

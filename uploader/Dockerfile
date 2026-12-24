@@ -40,7 +40,16 @@ RUN echo 'bridge:x:100:' >> /etc/group \
  && mkdir -p /incoming /data \
  && chown -R 1048:100 /incoming /data
 
-FROM gcr.io/distroless/python3-debian13:latest@sha256:d8a7b1a5a8bacc87574b8e37fafaa834f87acfca20ee2cbeddda6f4c8fa4764d
+# Optional receiver test target. BuildKit skips this stage for the default image.
+FROM builder AS receiver-deps
+WORKDIR /packages
+RUN grep -qx 'VERSION_CODENAME=trixie' /etc/os-release \
+ && apt-get update \
+ && apt-get download python3-gssapi python3-decorator gss-ntlmssp libwbclient0 \
+      libunistring5 libbsd0 libmd0 openssl-provider-legacy \
+ && for package in *.deb; do dpkg-deb -x "$package" /receiver || exit 1; done
+
+FROM distroless-base AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -65,3 +74,14 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["python3", "-m", "scanner_drive_bridge.main", "healthcheck"]
 
 ENTRYPOINT ["python3", "-m", "scanner_drive_bridge.main"]
+
+# Explicitly select --target receiver. No host ports or scanner secrets in the image.
+FROM runtime AS receiver
+COPY --from=receiver-deps /receiver/usr/lib/ /usr/lib/
+COPY --from=receiver-deps /receiver/etc/gss/mech.d/ /etc/gss/mech.d/
+COPY --from=receiver-deps /receiver/usr/share/doc/ /usr/share/doc/
+ENV PYTHONPATH=/deps:/usr/lib/python3/dist-packages
+RUN ["python3", "-c", "import gssapi; assert gssapi.OID.from_int_seq('1.3.6.1.4.1.311.2.2.10') in gssapi.raw.indicate_mechs()"]
+CMD ["receiver"]
+
+FROM runtime AS uploader

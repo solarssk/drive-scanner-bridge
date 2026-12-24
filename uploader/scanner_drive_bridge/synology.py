@@ -115,7 +115,9 @@ class SynologyDriveClient:
         query: dict = {"api": api, "version": version, "method": method}
         if params:
             query.update(params)
-        if self._sid is not None and (auth_required or method == "logout"):
+        # Drive Files v11 can reject multipart _sid fields (1002). The session
+        # carries DSM's login cookie to the same verified origin for uploads.
+        if self._sid is not None and not files and (auth_required or method == "logout"):
             data = {**(data or {}), "_sid": self._sid}
 
         url = f"{self._host}/webapi/{cgi}"
@@ -198,7 +200,7 @@ class SynologyDriveClient:
             "account": self._username,
             "passwd": self._password,
             "session": _AUTH_SESSION_NAME,
-            "format": "sid",
+            "format": "cookie",
         }
         if self._otp_code:
             secret_fields["otp_code"] = self._otp_code
