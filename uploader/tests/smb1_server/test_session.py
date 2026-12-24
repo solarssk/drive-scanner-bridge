@@ -220,6 +220,33 @@ def frames(*packets):
     return BytesIO(b"".join(map(encode_message, packets)))
 
 
+@pytest.mark.parametrize("packet,expected", [
+    (connect(path=r"\\printer\private"), "0x75"),
+    (b"private", "invalid"),
+])
+def test_session_reports_rejected_command_without_packet_data(tmp_path, caplog, packet, expected):
+    with caplog.at_level("INFO"), pytest.raises(ProtocolError):
+        session(tmp_path).serve(frames(packet), Transport.DIRECT, pytest.fail)
+    assert caplog.messages == [
+        f"SMB session interrupted on port 445 stage=request last_command={expected} error=ProtocolError"
+    ]
+
+
+def test_session_distinguishes_eof_after_setup(tmp_path, caplog):
+    with caplog.at_level("INFO"):
+        session(tmp_path).serve(frames(), Transport.NETBIOS, pytest.fail)
+    assert caplog.messages == ["SMB peer disconnected immediately after setup on port 139"]
+
+
+def test_session_reports_reply_failure_without_exception_text(tmp_path, caplog):
+    def fail(reply):
+        raise OSError("private")
+
+    with caplog.at_level("INFO"), pytest.raises(OSError):
+        session(tmp_path).serve(frames(connect()), Transport.DIRECT, fail)
+    assert caplog.messages == ["SMB session interrupted on port 445 stage=reply last_command=0x75 error=OSError"]
+
+
 @pytest.mark.parametrize("transport", list(Transport))
 def test_serve_stops_after_logoff(tmp_path, transport):
     client = session(tmp_path)
@@ -233,14 +260,17 @@ def test_serve_stops_after_logoff(tmp_path, transport):
 
 
 @pytest.mark.parametrize("tail", [b"", b"\0\0", b"\0\0\0\x04ab"])
-def test_serve_aborts_on_eof(tmp_path, tail):
+def test_serve_aborts_on_eof(tmp_path, tail, caplog):
     client = session(tmp_path)
     tid, fid = start(client)
     stream = BytesIO(encode_message(write(tid, fid)) + tail)
     replies = []
     reason = "incomplete transport frame" if tail else "disconnect during open scan"
-    with pytest.raises(ProtocolError, match=reason):
+    with caplog.at_level("INFO"), pytest.raises(ProtocolError, match=reason):
         client.serve(stream, Transport.DIRECT, replies.append)
+    assert caplog.messages == [
+        "SMB session interrupted on port 445 stage=receive last_command=0x2F error=ProtocolError"
+    ]
     assert len(replies) == 1
     assert not list(tmp_path.iterdir())
 
