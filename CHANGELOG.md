@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Report where an authenticated SMB session stopped, including the last command
+  code when available. The diagnostic omits packet data and exception messages.
+
 - Accept NTLMv2 over classic SMB1 session setup for scanners that reconnect
   without extended security. Log the session type and outcome without user data.
 

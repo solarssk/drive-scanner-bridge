@@ -1,5 +1,6 @@
 """File and share lifetimes after the scanner has been admitted."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,6 +13,14 @@ from .framing import Reader, Transport, encode_message, next_message
 from .setup import parse_setup, setup_reply
 from .share import LOCKING, LOGOFF, NT_CREATE, TREE_CONNECT, TREE_DISCONNECT, connect_share, create_reply, parse_create
 from .wire import Block, Header, encode_blocks, parse_blocks
+
+_LOG = logging.getLogger(__name__)
+
+
+def _command_code(packet: bytes) -> str:
+    if len(packet) < 32 or not packet.startswith(b"\xffSMB"):
+        return "invalid"
+    return f"0x{packet[4]:02X}"
 
 
 class OpenFile:
@@ -115,14 +124,33 @@ class Session:
 
     def serve(self, stream: Reader, transport: Transport, sendall: Callable[[bytes], None]) -> None:
         """Serve one admitted connection. The caller owns deadlines and socket cleanup."""
+        command = "none"
         with self:
             while not self._closed:
-                packet = next_message(stream, transport)
-                if packet is None:
-                    if self._tree is not None and self._tree.current is not None:
-                        raise ProtocolError("disconnect during open scan")
-                    return
-                sendall(encode_message(self.handle(packet)))
+                stage = "receive"
+                try:
+                    packet = next_message(stream, transport)
+                    if packet is None:
+                        self._peer_closed(command, transport)
+                        return
+                    stage = "request"
+                    command = _command_code(packet)
+                    reply = encode_message(self.handle(packet))
+                    stage = "reply"
+                    sendall(reply)
+                except (OSError, ProtocolError) as error:
+                    # Packet data and exception messages may contain private paths or document contents.
+                    _LOG.info(
+                        "SMB session interrupted on port %d stage=%s last_command=%s error=%s",
+                        transport.value, stage, command, type(error).__name__,
+                    )
+                    raise
+
+    def _peer_closed(self, command: str, transport: Transport) -> None:
+        if self._tree is not None and self._tree.current is not None:
+            raise ProtocolError("disconnect during open scan")
+        if command == "none":
+            _LOG.info("SMB peer disconnected immediately after setup on port %d", transport.value)
 
     def _allocate(self) -> int:
         if self._next_id >= 0xFFFF:

@@ -37,6 +37,19 @@ attempt. Check the last result before changing credentials.
 - Setup rejected? Check `prt01`, the scanner password file and NTLMv2 support.
 - Session accepted? Check the share name and follow the file through the inbox and Drive.
 
+If the session stops after login, look for `SMB session interrupted`.
+Use the stage to decide what to check next.
+
+| Stage | What happened |
+|---|---|
+| `receive` | Reading the next frame failed or the scanner disconnected during a write. The command refers to the previous request, if any. |
+| `request` | The receiver could not process the request. Check the share for `0x75` or the file creation settings for `0xA2`. |
+| `reply` | The receiver could not send the response. Check the inbox and Drive before retrying a scan. |
+
+If the peer disconnected immediately after setup, it sent no further command.
+When reporting a problem, include the port, stage, command code and error type.
+Keep packet contents and credentials private.
+
 ## Symptoms
 
 | Symptom | Go to |
