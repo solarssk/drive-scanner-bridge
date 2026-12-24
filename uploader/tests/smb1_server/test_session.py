@@ -648,3 +648,34 @@ def test_reused_name_never_overwrites(tmp_path):
     assert target.read_bytes() == b"old"
     assert next(tmp_path.glob(".held-*")).read_bytes() == b"bad"
     assert len(list(tmp_path.glob("scan-*.pdf"))) == 2
+
+
+@pytest.mark.parametrize("occupied", ["original", "fallback", "both"])
+def test_restart_during_publication(tmp_path, occupied):
+    pdf = b"%PDF-1.3\nxref\nstartxref\n9\n%%EOF"
+    staged = tmp_path / (".dsb-" + "a" * 32 + "-scan.pdf")
+    staged.write_bytes(pdf)
+    original = tmp_path / "scan.pdf"
+    fallback = tmp_path / ("scan-" + "a" * 32 + ".pdf")
+    if occupied == "original":
+        os.link(staged, original)
+    else:
+        original.write_bytes(b"old")
+        if occupied == "fallback":
+            os.link(staged, fallback)
+        else:
+            fallback.write_bytes(b"unrelated")
+    age(tmp_path)
+    publish_ready(tmp_path)
+    assert not staged.exists()
+    assert [p.read_bytes() for p in tmp_path.iterdir()].count(pdf) == 1
+    if occupied == "both":
+        assert fallback.read_bytes() == b"unrelated"
+
+
+def test_reject_long_pdf_before_open(tmp_path):
+    name = "ą" * 107 + ".pdf"
+    probe = Probe()
+    with pytest.raises(ProtocolError):
+        MultipartWriter(tmp_path, name, max_bytes=2048, probe=probe, reopen=False)
+    assert not list(tmp_path.iterdir())

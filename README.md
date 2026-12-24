@@ -54,7 +54,7 @@ page can look like the end of the job.
 
 The receiver checks the classic PDF header, cross-reference offset and end
 marker. It does not parse the entire document. Use this mode only with scanners
-that produce classic PDF cross-reference tables. A one-byte write check is
+that produce classic PDF cross-reference tables. Limit PDF names to 217 UTF-8 bytes. A one-byte write check is
 kept in memory, without exposing other files to the scanner.
 
 If a PDF is missing, check the inbox for hidden `.dsb-*` files waiting for

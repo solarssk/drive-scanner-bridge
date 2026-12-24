@@ -23,7 +23,7 @@ def _complete(path: Path) -> bool:
             return False
         size = stream.seek(0, os.SEEK_END)
         stream.seek(max(0, size - 2048))
-        marker = re.search(rb"startxref\s+([0-9]{1,10})\s+%%EOF\s*\Z", stream.read())
+        marker = re.search(rb"startxref\s+(\d{1,10})\s+%%EOF\s*\Z", stream.read())
         if not marker:
             return False
         stream.seek(int(marker[1]))
@@ -35,16 +35,24 @@ def _pending(folder: Path) -> list[tuple[Path, str]]:
             if (m := _PENDING.fullmatch(p.name)) and S_ISREG(p.lstat().st_mode)]
 
 
+def _link_once(source: Path, destination: Path) -> bool:
+    try:
+        os.link(source, destination)
+    except FileExistsError:
+        # A previous process may have synced the link but not removed staging.
+        return os.path.samestat(source.lstat(), destination.lstat())
+    return True
+
+
 def publish_ready(folder: Path) -> None:
     with locked_inbox(folder) as directory:
         for path, leaf in _pending(folder):
             if time.time() - path.stat().st_mtime < QUIET_SECONDS or not _complete(path):
                 continue
             target = folder / sanitize_filename(leaf)
-            try:
-                os.link(path, target)
-            except FileExistsError:
-                os.link(path, folder / f"scan-{path.name[5:37]}.pdf")
+            fallback = folder / f"scan-{path.name[5:37]}.pdf"
+            if not _link_once(path, target) and not _link_once(path, fallback):
+                os.link(path, folder / f"scan-{uuid4().hex}.pdf")
             os.fsync(directory)
             path.unlink()
             os.fsync(directory)
@@ -64,6 +72,8 @@ def _claim(folder: Path, name: str) -> Path:
 
 class MultipartWriter(IncomingFileWriter):
     def __init__(self, inbox: Path, name: str, *, max_bytes: int, probe: Probe, reopen: bool):
+        if name.lower().endswith(".pdf") and len(name.encode("utf-8")) > 217:
+            raise ProtocolError("PDF name too long for multipart staging")
         self.initial_size = 0
         self._probe = probe
         self._previous: Path | None = None
