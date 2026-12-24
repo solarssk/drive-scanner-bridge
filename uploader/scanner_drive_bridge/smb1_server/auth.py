@@ -1,12 +1,14 @@
-"""Opt-in NT1 extended security. The NTLM exchange belongs to GSS-NTLMSSP."""
+"""NT1 authentication with extended or classic session setup."""
 
+import hmac
 import importlib
+import logging
 import os
 import secrets
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from socket import socket
 from struct import pack, unpack_from
@@ -18,11 +20,12 @@ from .errors import ProtocolError
 from .framing import MAX_PAYLOAD, Transport, encode_message, read_frame
 from .handler import _TimedStream
 from .inbox import MAX_SCAN_BYTES
-from .negotiate import _CAPABILITIES, _FILETIME_EPOCH, _NT_RESPONSE, NEGOTIATE, NO_DIALECT, select_dialect
+from .negotiate import _CAPABILITIES, _FILETIME_EPOCH, _NT_RESPONSE, NEGOTIATE, NO_DIALECT, negotiate, select_dialect
 from .netbios import POSITIVE_RESPONSE, read_session_request
-from .setup import SESSION_SETUP
+from .setup import SESSION_SETUP, classic_fields
 from .wire import Block, Header, encode_blocks, parse_blocks
 
+_LOG = logging.getLogger(__name__)
 _NTLM = "1.3.6.1.4.1.311.2.2.10"
 _SPNEGO = "1.3.6.1.5.5.2"
 _EXTENDED = 0x0800
@@ -118,19 +121,64 @@ def _setup_result(request: Header, output: bytes) -> Block:
     return Block(SESSION_SETUP, pack("<6xH", len(output)), output + padding + strings)
 
 
+def _classic_uid(packet: bytes, challenge: bytes, password: str) -> int | None:
+    """Verify only the NTLMv2 proof for this connection (MS-NLMP 3.3.2)."""
+    user, domain, response = classic_fields(packet)
+    if not user.isascii() or user.lower() != "prt01" or domain.upper() not in ("", "WORKGROUP"):
+        return None
+    # Ignore the LM field. Never accept a 24-byte NTLMv1 response or an empty proof.
+    proof, blob = response[:16], response[16:]
+    if len(blob) < 32 or not blob.startswith(b"\x01\x01" + bytes(6)) or not blob.endswith(bytes(4)):
+        return None
+    md4 = importlib.import_module("Cryptodome.Hash.MD4")
+    secret = md4.new(password.encode("utf-16-le")).digest()
+    identity = (user.upper() + domain).encode("utf-16-le")
+    key = hmac.digest(secret, identity, "md5")
+    if not hmac.compare_digest(proof, hmac.digest(key, challenge + blob, "md5")):
+        return None
+    return secrets.randbelow(65534) + 1
+
+
 @dataclass(frozen=True)
 class AuthenticatedHandler:
     inbox: Path
     guid: bytes
+    password: str = field(repr=False)
+
+    def _classic(self, packet: bytes, stream: _TimedStream, transport: Transport) -> None:
+        offer = negotiate(packet)
+        stream.sendall(encode_message(offer.reply))
+        challenge = offer.challenge
+        if challenge is None:
+            return
+        setup = read_frame(stream, transport)
+        try:
+            session, reply = Session.establish(
+                setup, admit=lambda raw: _classic_uid(raw, challenge, self.password),
+                share="printshare", inbox=self.inbox, max_bytes=MAX_SCAN_BYTES,
+            )
+        except ProtocolError:
+            _LOG.info("Classic session setup rejected on port %d", transport.value)
+            stream.sendall(_reply(Header.parse(setup), 0, _DENIED, Block(SESSION_SETUP, b"", b"")))
+            return
+        with session:
+            _LOG.info("Classic NTLMv2 session accepted on port %d", transport.value)
+            stream.sendall(encode_message(reply))
+            session.serve(stream, transport, stream.sendall)
 
     def __call__(self, client: socket, transport: Transport) -> None:
-        gssapi = importlib.import_module("gssapi")
-
         stream = _TimedStream(client)
         if transport is Transport.NETBIOS:
             read_session_request(stream)
             stream.sendall(POSITIVE_RESPONSE)
         packet = read_frame(stream, transport)
+        if not Header.parse(packet).flags2 & _EXTENDED:
+            self._classic(packet, stream, transport)
+            return
+        self._extended(packet, stream, transport)
+
+    def _extended(self, packet: bytes, stream: _TimedStream, transport: Transport) -> None:
+        gssapi = importlib.import_module("gssapi")
         response, accepted = _offer(packet, self.guid)
         stream.sendall(response)
         if not accepted:
@@ -143,11 +191,13 @@ class AuthenticatedHandler:
             try:
                 output = _verify_step(ctx, token, gssapi)
             except Exception:
+                _LOG.info("Extended session setup rejected on port %d", transport.value)
                 stream.sendall(_reply(request, 0, _DENIED, Block(SESSION_SETUP, b"", b"")))
                 return
             result = _setup_result(request, output)
             stream.sendall(_reply(request, uid, 0 if ctx.complete else _MORE, result))
             if ctx.complete:
+                _LOG.info("Extended NTLMv2 session accepted on port %d", transport.value)
                 session = Session(uid=uid, share="printshare", inbox=self.inbox, max_bytes=MAX_SCAN_BYTES)
                 session.serve(stream, transport, stream.sendall)
                 return

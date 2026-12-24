@@ -95,7 +95,11 @@ The [offline rehearsal](deployment.md#rehearse-the-single-service-layout) checks
 
 The `Dockerfile` is a multi-stage build:
 
-- The builder installs locked Python dependencies. The receiver adds Debian GSSAPI and GSS-NTLMSSP for native authentication.
+- The builder installs locked Python dependencies. The receiver uses GSS-NTLMSSP for extended setup.
+  Classic setup uses Debian PyCryptodome for the NT password primitive and Python HMAC
+  for NTLMv2 verification. Both paths require the designated scanner account.
+  A failed extended exchange never grants a classic session. A new connection
+  must negotiate independently. Guest access, LM-only and NTLMv1 responses are rejected.
 - The final image is [Google's distroless `python3-debian13`](https://github.com/GoogleContainerTools/distroless).
   It has no shell, package manager, coreutils or `perl`, so there are no unused operating
   system packages to patch.

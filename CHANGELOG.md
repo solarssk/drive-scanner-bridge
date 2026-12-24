@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Accept NTLMv2 over classic SMB1 session setup for scanners that reconnect
+  without extended security. Log the session type and outcome without user data.
+
 - Add an optional [authenticated receiver test](docs/roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver)
   on an isolated network. The published 0.1.7 stack continues to use Samba.
 

@@ -217,8 +217,8 @@ attempt. Confirmed delivery resets the failure count.
 ## The scanner side
 
 Use `printshare` and `prt01` on the fixed receiver address. The printer must support
-extended session setup with NTLMv2. A write-only client can send a scan without
-listing the inbox. Classic setup, mandatory signing and directory browsing are unsupported.
+NTLMv2 with either extended or classic session setup. A write-only client can send a scan without
+listing the inbox. Mandatory signing and directory browsing are unsupported.
 
 Up to four connections share an inbox limit of 1,000,000,000 bytes including partials.
 A scan can contain up to 100,000,000 bytes. Disconnecting before close aborts the write.

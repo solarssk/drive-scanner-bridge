@@ -28,7 +28,7 @@ For the published version, use the [0.1.7 instructions](https://github.com/solar
 ## Before you start
 
 > [!WARNING]
-> This build requires NT1 extended security with NTLMv2. Test the printer before retiring Samba.
+> This build requires NT1 with NTLMv2. Test the printer before retiring Samba.
 > Keep SMB1 disabled on DSM. Restrict the scanner network to the intended printer.
 
 | Check | Expected result |
@@ -135,7 +135,7 @@ For a shell-free check in Portainer, see [console commands](troubleshooting.md#t
 | Share | `printshare` |
 | User | `prt01` |
 | Password | The password in `secrets/smb1_password` |
-| Protocol | SMB1 / NT1 with NTLMv2 extended security |
+| Protocol | SMB1 / NT1 with NTLMv2 (extended or classic setup) |
 
 For a single path field, use `\\192.0.2.20\printshare` with your receiver address.
 The Drive path `/team-folders/printer` belongs in the uploader settings.

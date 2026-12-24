@@ -27,6 +27,16 @@ docker compose logs --since 15m drive-uploader
 An empty inbox can also mean the upload succeeded and the local copy was removed.
 Do not reset the upload history to force a retry.
 
+### The printer reports a login error
+
+Check the service log for `Classic NTLMv2 session accepted` or
+`Extended NTLMv2 session accepted`. Some printers reconnect after the first
+attempt. Check the last result before changing credentials.
+
+- No connection recorded? Verify the printer source IP, receiver address and firewall.
+- Setup rejected? Check `prt01`, the scanner password file and NTLMv2 support.
+- Session accepted? Check the share name and follow the file through the inbox and Drive.
+
 ## Symptoms
 
 | Symptom | Go to |

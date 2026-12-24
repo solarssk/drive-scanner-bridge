@@ -20,6 +20,9 @@ from scanner_drive_bridge.smb1_server.preflight import main as preflight
 from scanner_drive_bridge.state import StateStore
 
 expected = {f"scan-{port}.pdf": str(port).encode() + bytes(range(256)) * 769 for port in (445, 139)}
+if sys.argv[2:] == ["--authenticated"]:
+    expected.update({f"classic-{port}.pdf": f"classic-{port}".encode() + bytes(range(256)) * 769
+                     for port in (445, 139)})
 received = {}
 
 
@@ -36,7 +39,7 @@ def upload(request):
     received[name] = data
     print(name, len(data), "bytes verified in Drive request")
     if received == expected:
-        print("Both scans received", flush=True)
+        print("All scans received", flush=True)
     return {"name": name, "file_id": f"id-{name}"}
 
 
@@ -61,7 +64,7 @@ def check():
     assert result == 0
     assert received == expected
     with closing(StateStore(config.state_db_path)) as state:
-        assert state.counts()["uploaded"] == 2
+        assert state.counts()["uploaded"] == len(expected)
     assert not list(config.incoming_dir.iterdir())
     heartbeat = json.loads(config.heartbeat_path.read_text())
     assert heartbeat["receiver_status"] == "stopped"
