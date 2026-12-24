@@ -5,10 +5,10 @@ A restart alone keeps the old environment. The reference covers `main`. For 0.1.
 
 | Task | Start here |
 |---|---|
-| Configure Samba on 0.1.7 | [Receiver IP](#scanner-address-check) and [share password](#compose-only-settings) |
+| Configure the scanner | [Receiver IP, printer IP and password file](#scanner-address-check) |
 | Sign in to Drive | [Host, account and destination](#connection-to-synology-drive) |
 | Keep files after delivery | [Retention examples](#the-local-inbox) |
-| Test the future receiver | [Isolated rehearsal](deployment.md#rehearse-the-single-service-layout) |
+| Test the receiver | [Isolated rehearsal](deployment.md#rehearse-the-single-service-layout) |
 
 ## Contents
 
@@ -54,8 +54,8 @@ A restart alone keeps the old environment. The reference covers `main`. For 0.1.
 |---|---|
 | `SYNOLOGY_HOST` | **Required.** Direct HTTPS origin of DSM, for example `https://192.0.2.10:5001`. |
 | `SYNOLOGY_USERNAME` | `prt01` in Compose. Required when running the service directly. DSM account that owns the uploads. |
-| `SYNOLOGY_PASSWORD_FILE` ¹ | `/run/secrets/synology_password`. File with the DSM password. Supply either `SYNOLOGY_PASSWORD` or this file. |
-| `SYNOLOGY_PASSWORD` ¹ | No default. The password itself. Use the file in real deployments. |
+| `SYNOLOGY_PASSWORD_FILE` ¹ | `/run/secrets/synology_password`. File with the DSM password. Required by the receiver. |
+| `SYNOLOGY_PASSWORD` ¹ | Only for uploader-only tools. The receiver requires the file. |
 | `SYNOLOGY_DESTINATION` | `/team-folders/printer`. Drive path that receives the files. The Team Folder must already exist. |
 | `SYNOLOGY_VERIFY_TLS` | `true`. Required for all connections. See [security.md](security.md#tls-to-the-nas). |
 | `SYNOLOGY_CA_FILE` | Empty. Optional PEM bundle path inside the container. Explicit paths must be readable and valid. When empty, use `/run/secrets/synology_ca` if present, otherwise use default trust. |
@@ -97,8 +97,8 @@ By default `/incoming` is a staging area that is emptied after each confirmed up
 | Scanner behavior | Settings |
 |---|---|
 | Does not need its previous scans | Leave `DELETE_AFTER_UPLOAD=true`. |
-| Lists the share to pick the next number | Set `DELETE_AFTER_UPLOAD=false` and `LOCAL_RETENTION_HOURS=24` for one day of history. |
-| Needs the full history | Set `DELETE_AFTER_UPLOAD=false` and leave `LOCAL_RETENTION_HOURS` empty. Monitor disk usage. |
+| Needs one day of local recovery copies | Set `DELETE_AFTER_UPLOAD=false` and `LOCAL_RETENTION_HOURS=24` for one day of history. |
+| Needs longer local retention | Set `DELETE_AFTER_UPLOAD=false` and leave `LOCAL_RETENTION_HOURS` empty. Monitor disk usage. |
 
 The date prefix affects only the name sent to Drive. The uploader checks
 content to recognize retained copies even when the scanner reuses a filename.
@@ -128,14 +128,14 @@ Run the check by hand with
 
 ## Scanner address check
 
-The development version includes an offline check for the embedded SMB1 receiver.
+The built-in receiver checks both addresses before accepting scans.
 The 0.1.7 image and its separate Samba service do not enforce these rules.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
-| `SMB1_SCANNER_IP` | Empty | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
-| `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. Samba uses `SMB_PRT01_PASSWORD`. |
+| `SMB1_SCANNER_IP` | Required | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
+| `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers
 are rejected. Keep the receiver on the scanner network and restrict access at the
@@ -153,14 +153,14 @@ routing, firewall rules or credentials.
 
 ### Check the planned deployment
 
-Use a running development image with the existing read-only secrets mount. Keep
+Use a free receiver address and the read-only secrets mount. Run before starting the service. Keep
 the share `printshare` and the scanner account `prt01`. Prepare two distinct
 UTF-8 password files in `secrets/`, named `smb1_password` and `synology_password`.
 Each file must contain one password and be readable by the container user.
 Do not change the working scanner or Samba service during this check.
 
 ```sh
-docker compose exec drive-uploader python3 -m scanner_drive_bridge.smb1_server.preflight --deployment
+docker compose run --rm --entrypoint python3 drive-uploader -m scanner_drive_bridge.smb1_server.preflight --deployment
 ```
 
 This checks the two addresses, the Drive HTTPS configuration, the upload account,
@@ -183,8 +183,7 @@ These are used by `docker-compose.yml` itself and never reach the service.
 
 | Setting | Required | Meaning |
 |---|---|---|
-| `SMB_PRT01_PASSWORD` | yes | Samba password of the `prt01` account used by the scanner. The `dperson/samba` image accepts it only as a command-line argument, so it goes through `.env`. |
-| `PROJECT_DIR` | no | Absolute path of this repository on the NAS. Needed only when the compose file is managed separately, as in Portainer, so the `secrets` bind mount can be found. Defaults to `.`. |
+| `PROJECT_DIR` | Portainer | Absolute path on the Docker host containing `secrets/`. Defaults to the Compose project directory. |
 
 ## Paths inside the container
 

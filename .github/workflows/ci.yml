@@ -168,14 +168,14 @@ jobs:
           context: ./uploader
           push: false
           load: true
+          target: uploader
           tags: scanner-drive-bridge-uploader:ci
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./uploader
           push: false
           load: true
-          target: receiver
-          tags: scanner-drive-bridge-receiver:ci
+          tags: scanner-drive-bridge-receiver:ci,scanner-drive-bridge-receiver:local
       - name: Exercise packaged connection check offline
         run: docker run --rm --network none -i --entrypoint python3 scanner-drive-bridge-uploader:ci - < scripts/check_packaged_connection.py
       - name: Rehearse single-service address handoff and return
@@ -198,6 +198,9 @@ jobs:
           docker compose --env-file .env.preflight.example down
           claim_address
           docker network rm scanner-preflight-lan
+      - name: Start single-service Compose on fresh and restored volumes
+        timeout-minutes: 3
+        run: bash scripts/check_compose_receiver.sh
       - name: Exercise packaged receiver on both SMB ports
         timeout-minutes: 5
         run: |
@@ -317,23 +320,24 @@ jobs:
       - name: Render compose config with placeholder values
         run: |
           cat > .env <<'EOF'
-          SMB_PRT01_PASSWORD=ci-placeholder
+          SMB1_SCANNER_IP=192.0.2.21
           SMB1_STATIC_IP=192.0.2.20
           SYNOLOGY_HOST=https://192.0.2.10:5001
           EOF
-          docker compose config > /dev/null
-          candidate=(docker compose --env-file .env.preflight.example -f compose.preflight.yml)
-          "${candidate[@]}" config --format json | jq -e '
-            (.services | keys == ["drive-uploader"]) and
-            (.services["drive-uploader"] |
-              .read_only and .cap_drop == ["ALL"] and .cap_add == ["NET_BIND_SERVICE"] and
-              .security_opt == ["no-new-privileges:true"] and
-              (has("ports") or has("depends_on") | not) and
-              (.networks | keys == ["default", "smb1_network"]) and
-              .networks.smb1_network.ipv4_address == .environment.SMB1_STATIC_IP and
-              (.volumes | map([.source,.target]) | contains([["scanner_incoming","/incoming"],["uploader_state","/data"]])) and
-              any(.volumes[]; .target == "/run/secrets" and .read_only))'
-          if SMB1_SCANNER_IP='' "${candidate[@]}" config -q; then
-            echo "Missing scanner address was accepted" >&2
-            exit 1
-          fi
+          for layout in docker-compose.yml compose.preflight.yml; do
+            candidate=(docker compose --env-file .env -f "$layout")
+            "${candidate[@]}" config --format json | jq -e '
+              (.services | keys == ["drive-uploader"]) and
+              (.services["drive-uploader"] |
+                .read_only and .cap_drop == ["ALL"] and .cap_add == ["NET_BIND_SERVICE"] and
+                .security_opt == ["no-new-privileges:true"] and
+                (has("ports") or has("depends_on") | not) and
+                (.networks | keys == ["default", "smb1_network"]) and
+                .networks.smb1_network.ipv4_address == .environment.SMB1_STATIC_IP and
+                (.volumes | map([.source,.target]) | contains([["scanner_incoming","/incoming"],["uploader_state","/data"]])) and
+                any(.volumes[]; .target == "/run/secrets" and .read_only))'
+            if SMB1_SCANNER_IP='' "${candidate[@]}" config -q; then
+              echo "Missing scanner address was accepted" >&2
+              exit 1
+            fi
+          done

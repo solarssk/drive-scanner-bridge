@@ -67,7 +67,7 @@ SBOM from each scanned image, and the release workflow attaches them to the Rele
 2. **Version.** Bump the version everywhere it is written:
    - `uploader/pyproject.toml`
    - `uploader/scanner_drive_bridge/__init__.py`
-   - the `image:` tag in `docker-compose.yml`
+   - the `image:` tag in `docker-compose.yml`. Replace the development image with the exact GHCR tag and remove `pull_policy: never` before publishing.
    - every image tag in the docs: `grep -rn "<old version>" README.md docs`
 3. **Release notes.** In `CHANGELOG.md`, turn `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`. The heading
    format is exact, because the release notes are built from it. Add a fresh empty

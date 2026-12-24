@@ -69,11 +69,10 @@ checks work, is described in [maintenance.md](maintenance.md#python-dependencies
 ## Build the image locally
 
 ```bash
-docker build -t scanner-drive-bridge-uploader:local ./uploader
+docker build -t scanner-drive-bridge-receiver:local ./uploader
 ```
 
-Run this from the repository root. Set the uploader image in a test copy of Compose
-to `scanner-drive-bridge-uploader:local`. Keep the published tag for the release image.
+Run this from the repository root. The development Compose file already uses this local tag. Build `--target uploader` only for isolated uploader tests.
 
 ---
 

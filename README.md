@@ -18,19 +18,20 @@ Drive to notice a file copied into a shared folder.
 
 ```mermaid
 flowchart TD
-    S["Scanner"] -->|"SMB1 · printshare"| A["Samba"]
+    S["Scanner"] -->|"SMB1 · printshare"| A["Built-in receiver"]
     A --> B[("Private inbox")]
     B --> C["Drive uploader"]
     C -->|"HTTPS"| D["Synology Drive Team Folder"]
     C <--> E[("Upload history")]
 ```
 
-The released stack uses two containers and one destination. The
-[single-container version](docs/roadmap/README.md) is in development.
+> [!IMPORTANT]
+> This branch runs the receiver and uploader in **one container**. Build the image locally for testing.
+> Running 0.1.7? Keep the [two-container installation](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md) until you have tested your scanner and rollback.
 
 ## Quick start
 
-You need Docker on the NAS, the Docker network `smb1_network`, and the Team Folder
+You need Docker, an isolated network called `smb1_network`, and the Team Folder
 `printer` in Synology Drive. The full procedure, including Portainer, is in
 [docs/deployment.md](docs/deployment.md).
 
@@ -45,14 +46,14 @@ You need Docker on the NAS, the Docker network `smb1_network`, and the Team Fold
 | I want to… | Where to start |
 |---|---|
 | Change the destination | [Drive connection](docs/configuration.md#connection-to-synology-drive) |
-| Keep recent files for scanner numbering | [Local copies](docs/configuration.md#the-local-inbox) |
+| Retain local copies | [Local copies](docs/configuration.md#the-local-inbox) |
 | Give a slow scanner more time | [File detection](docs/configuration.md#detecting-new-files) |
 | Move to a new version | [Backup](docs/deployment.md#backup) and [update](docs/deployment.md#update-to-a-new-release) |
 
 ## Security at a glance
 
-Use a separate scanner password and a restricted DSM account. Mount the DSM
-password as a file and verify the NAS certificate. See the [security guide](docs/security.md)
+Use a separate scanner password and a restricted DSM account. Mount both
+passwords as files and verify the NAS certificate. See the [security guide](docs/security.md)
 or [report a vulnerability privately](SECURITY.md).
 
 ## Documentation

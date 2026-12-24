@@ -15,6 +15,7 @@
 | Test | What it verifies |
 |---|---|
 | [Packaged receiver](check_packaged_receiver.sh) and [Python harness](check_packaged_receiver.py) | Both SMB ports and simulated Drive uploads in the non-root image |
+| [Compose startup](check_compose_receiver.sh) | One container on fresh volumes and a restored 0.1.7 schema, without Drive access |
 | [Connection check](check_packaged_connection.py) | Installed command with networking disabled |
 | [SMB client](check_smbclient.py) | Binary uploads on loopback with a NetBIOS session adapter |
 

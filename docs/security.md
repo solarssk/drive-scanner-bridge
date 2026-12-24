@@ -26,15 +26,15 @@
 
 ## Secrets and credentials
 
-The released Samba container receives its password as a command argument.
-Anyone who can inspect the container may see it. Protect `.env`, Portainer
-access and backups. Never reuse the DSM password for the share.
+The receiver requires two different password files. Restrict access to the
+secrets directory and backups. The service creates a private credential file
+in its temporary filesystem for the lifetime of the receiver.
 
 | Secret | How it is supplied |
 |---|---|
 | Synology Drive password (account `prt01`) | File `secrets/synology_password`, mounted read-only at `/run/secrets/synology_password` and read through `SYNOLOGY_PASSWORD_FILE`. |
 | Custom or self-signed CA (optional) | File `secrets/synology_ca`, mounted at `/run/secrets/synology_ca` and read through `SYNOLOGY_CA_FILE`. |
-| Samba password of `prt01` | `SMB_PRT01_PASSWORD` in `.env`. The `dperson/samba` image accepts it only as a command-line argument and has no secrets-file support, so `.env` substitution is the closest option. |
+| Scanner password for `prt01` | File `secrets/smb1_password`, mounted read-only. Use one UTF-8 line without a colon. |
 
 `secrets/` and `.env` are ignored by git. Only `secrets/.gitkeep` is tracked.
 
@@ -83,22 +83,19 @@ Set in `docker-compose.yml` for `drive-uploader`:
 
 - Runs as a fixed non-root user, `1048:100`, matching the `prt01` account.
 - Read-only root filesystem. Only `/incoming`, `/data` and a `/tmp` tmpfs are writable.
-- `cap_drop: [ALL]` and `no-new-privileges`.
-- No published ports and no Docker socket.
-- Not on `smb1_network`. It needs only outbound HTTPS to the DSM port of the NAS.
+- Drop all capabilities and add only `NET_BIND_SERVICE` for ports 139 and 445. Keep `no-new-privileges`.
+- No published host ports or Docker socket. SMB binds to the scanner-facing address only.
+- An IP allowlist and NTLMv2 restrict access. SMB1 traffic remains unencrypted.
+  Restrict the scanner network and verify that a second client and the Drive network cannot use the share.
 
-The [isolated rehearsal](deployment.md#rehearse-the-single-service-layout)
-models the proposed service with all capabilities dropped except
-`NET_BIND_SERVICE` for low ports. It publishes no host ports. The check
-reads synthetic files only. A successful check establishes neither scanner
-identity nor network isolation. Keep the existing receiver until both have
-been verified independently.
+Both roles share a process and both secrets. Limit the DSM account to the required folder.
+The [offline rehearsal](deployment.md#rehearse-the-single-service-layout) checks local settings only.
 
 ## Image build
 
 The `Dockerfile` is a multi-stage build:
 
-- Dependencies are installed in a `python:3.13-slim` builder stage.
+- The builder installs locked Python dependencies. The receiver adds Debian GSSAPI and GSS-NTLMSSP for native authentication.
 - The final image is [Google's distroless `python3-debian13`](https://github.com/GoogleContainerTools/distroless).
   It has no shell, package manager, coreutils or `perl`, so there are no unused operating
   system packages to patch.

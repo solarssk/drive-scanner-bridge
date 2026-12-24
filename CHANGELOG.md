@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Run SMB1 reception and Drive delivery in one container. The development
+  Compose file uses a local receiver image. Before switching from 0.1.7,
+  [back up both volumes](docs/deployment.md#backup), set the printer address
+  and prepare separate scanner and Drive password files.
+
 - Request a DSM session cookie for multipart uploads. Keep the session ID out
   of the upload URL and multipart fields.
 
@@ -24,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Add an optional [authenticated receiver test](docs/roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver)
-  on an isolated network. The default stack continues to use Samba.
+  on an isolated network. The published 0.1.7 stack continues to use Samba.
 
 - Add a [single-service Compose rehearsal](docs/deployment.md#rehearse-the-single-service-layout)
   with separate test volumes and a disposable scanner network.
