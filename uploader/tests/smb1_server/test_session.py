@@ -225,8 +225,10 @@ def frames(*packets):
     (b"private", "invalid"),
 ])
 def test_session_reports_rejected_command_without_packet_data(tmp_path, caplog, packet, expected):
+    client = session(tmp_path)
+    stream = frames(packet)
     with caplog.at_level("INFO"), pytest.raises(ProtocolError):
-        session(tmp_path).serve(frames(packet), Transport.DIRECT, pytest.fail)
+        client.serve(stream, Transport.DIRECT, pytest.fail)
     assert caplog.messages == [
         f"SMB session interrupted on port 445 stage=request last_command={expected} error=ProtocolError"
     ]
@@ -242,8 +244,10 @@ def test_session_reports_reply_failure_without_exception_text(tmp_path, caplog):
     def fail(reply):
         raise OSError("private")
 
+    client = session(tmp_path)
+    stream = frames(connect())
     with caplog.at_level("INFO"), pytest.raises(OSError):
-        session(tmp_path).serve(frames(connect()), Transport.DIRECT, fail)
+        client.serve(stream, Transport.DIRECT, fail)
     assert caplog.messages == ["SMB session interrupted on port 445 stage=reply last_command=0x75 error=OSError"]
 
 
