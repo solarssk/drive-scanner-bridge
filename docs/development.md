@@ -75,7 +75,7 @@ checks work, is described in [maintenance.md](maintenance.md#python-dependencies
 docker build -t scanner-drive-bridge-receiver:local ./uploader
 ```
 
-Run this from the repository root. The development Compose file already uses this local tag. Build `--target uploader` only for isolated uploader tests.
+Run this from the repository root. For a local Compose test, override the published image with this local tag and set `pull_policy: never`. Build `--target uploader` only for isolated uploader tests.
 
 ---
 

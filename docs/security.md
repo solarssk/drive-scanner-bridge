@@ -26,7 +26,7 @@
 
 ## Secrets and credentials
 
-The receiver requires two different password files. Restrict access to the
+The receiver requires two password files with different passwords by default. Restrict access to the
 secrets directory and backups. The service creates a private credential file
 in its temporary filesystem for the lifetime of the receiver.
 
@@ -35,6 +35,8 @@ in its temporary filesystem for the lifetime of the receiver.
 | Synology Drive password (account `prt01`) | File `secrets/synology_password`, mounted read-only at `/run/secrets/synology_password` and read through `SYNOLOGY_PASSWORD_FILE`. |
 | Custom or self-signed CA (optional) | File `secrets/synology_ca`, mounted at `/run/secrets/synology_ca` and read through `SYNOLOGY_CA_FILE`. |
 | Scanner password for `prt01` | File `secrets/smb1_password`, mounted read-only. Use one UTF-8 line without a colon. |
+
+For an existing scanner that cannot change credentials during migration, `SMB1_ALLOW_SHARED_PASSWORD=true` permits reuse explicitly. This increases the impact of a compromised scanner credential: it also grants access to the Drive account. Keep the exception disabled for new installations and use an isolated scanner network.
 
 `secrets/` and `.env` are ignored by git. Only `secrets/.gitkeep` is tracked.
 
@@ -115,7 +117,7 @@ Scan the published image yourself after any base-image change. This is the scann
 flags CI uses, and it needs no account:
 
 ```bash
-trivy image --severity CRITICAL,HIGH --ignore-unfixed ghcr.io/solarssk/drive-scanner-bridge:0.1.7
+trivy image --severity CRITICAL,HIGH --ignore-unfixed ghcr.io/solarssk/drive-scanner-bridge:1.0.0
 ```
 
 Results change as new vulnerabilities and fixes appear. The checks below

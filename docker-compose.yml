@@ -1,8 +1,6 @@
 services:
   drive-uploader:
-    # Development build. The release PR pins the published receiver tag.
-    image: scanner-drive-bridge-receiver:local
-    pull_policy: never
+    image: ghcr.io/solarssk/drive-scanner-bridge:1.0.0
     command: ["receiver"]
     user: "1048:100"
     restart: unless-stopped
@@ -21,6 +19,7 @@ services:
       SMB1_STATIC_IP: ${SMB1_STATIC_IP:?Set the receiver IPv4 address}
       SMB1_SCANNER_IP: ${SMB1_SCANNER_IP:?Set the printer IPv4 address}
       SMB1_MULTIPART_PDF: ${SMB1_MULTIPART_PDF:-false}
+      SMB1_ALLOW_SHARED_PASSWORD: ${SMB1_ALLOW_SHARED_PASSWORD:-false}
       SMB1_PASSWORD_FILE: ${SMB1_PASSWORD_FILE:-/run/secrets/smb1_password}
       SYNOLOGY_HOST: ${SYNOLOGY_HOST:?SYNOLOGY_HOST must be set in .env}
       SYNOLOGY_USERNAME: ${SYNOLOGY_USERNAME:-prt01}

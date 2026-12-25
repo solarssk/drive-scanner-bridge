@@ -1,7 +1,7 @@
 # Configuration
 
 **In short:** set values in `.env` or Portainer, then recreate the affected container.
-A restart alone keeps the old environment. The reference covers `main`. For 0.1.7, check the [released Compose file](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docker-compose.yml) before using development settings.
+A restart alone keeps the old environment. The reference covers 1.0.0. For the previous two-container layout, see the [0.1.7 Compose file](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docker-compose.yml).
 
 | Task | Start here |
 |---|---|
@@ -134,6 +134,7 @@ These settings apply to the embedded receiver, not the 0.1.7 Samba stack.
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
 | `SMB1_SCANNER_IP` | Required | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
 | `SMB1_MULTIPART_PDF` | `false` | Enable for Canon MAXIFY multi-session PDF scans. See [scanner compatibility](compatibility.md#canon-maxify-setup). |
+| `SMB1_ALLOW_SHARED_PASSWORD` | `false` | Explicit legacy migration exception allowing identical scanner and Drive passwords. Keep disabled for new installations. See [credential risks](security.md#secrets-and-credentials). |
 | `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers
@@ -153,7 +154,7 @@ routing, firewall rules or credentials.
 ### Check the planned deployment
 
 Use a free receiver address and the read-only secrets mount. Run before starting the service. Keep
-the share `printshare` and the scanner account `prt01`. Prepare two distinct
+the share `printshare` and the scanner account `prt01`. Prepare two
 UTF-8 password files in `secrets/`, named `smb1_password` and `synology_password`.
 Each file must contain one password and be readable by the container user.
 Do not change the working scanner or Samba service during this check.

@@ -20,9 +20,7 @@ flowchart LR
 - A private inbox and SQLite history preserve files while delivery is pending.
 - Identical documents are recognized by SHA-256, not by their filename.
 
-> [!IMPORTANT]
-> The single-container 1.0.0 build on `main` is a release candidate under test.
-> For the published 0.1.7 image, use the [matching deployment guide](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md).
+**Version 1.0:** one container, built for amd64 and arm64. Use the [migration guide](docs/migration.md) if upgrading from 0.1.7.
 
 ## Quick start
 

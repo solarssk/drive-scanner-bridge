@@ -118,12 +118,26 @@ def test_deployment_requires_files(deployment, setting, value, monkeypatch, caps
     assert str(deployment) not in error
 
 
-def test_deployment_separates_passwords(deployment, capsys):
+@pytest.mark.parametrize("override", [None, "false", "invalid"])
+def test_deployment_separates_passwords(deployment, capsys, monkeypatch, override):
     from scanner_drive_bridge.smb1_server.preflight import main
 
+    if override is None:
+        monkeypatch.delenv("SMB1_ALLOW_SHARED_PASSWORD", raising=False)
+    else:
+        monkeypatch.setenv("SMB1_ALLOW_SHARED_PASSWORD", override)
     (deployment / "SMB1_PASSWORD_FILE").write_bytes((deployment / "SYNOLOGY_PASSWORD_FILE").read_bytes())
     assert main(["--deployment"]) == 1
     assert "different passwords" in capsys.readouterr().err
+
+
+def test_deployment_explicitly_allows_shared_password(deployment, monkeypatch, capsys):
+    from scanner_drive_bridge.smb1_server.preflight import main
+
+    monkeypatch.setenv("SMB1_ALLOW_SHARED_PASSWORD", "true")
+    (deployment / "SMB1_PASSWORD_FILE").write_bytes((deployment / "SYNOLOGY_PASSWORD_FILE").read_bytes())
+    assert main(["--deployment"]) == 0
+    assert "Deployment settings valid" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("destination", ["relative", "/", "/team-folders/../private", "/a//b"])

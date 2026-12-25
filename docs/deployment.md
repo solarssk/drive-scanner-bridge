@@ -1,7 +1,6 @@
 # Deployment
 
-**In short:** test the single-container build on an isolated network and verify delivery in Drive.
-For the currently published version, use the [0.1.7 instructions](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md).
+**In short:** deploy the 1.0 single-container image and verify delivery in Drive.
 
 **New installation** · [Requirements](#before-you-start) · [Compose](#install-with-docker-compose) · [Portainer](#install-with-portainer)
 
@@ -40,18 +39,18 @@ For the currently published version, use the [0.1.7 instructions](https://github
 
 ## Choose an install path
 
-Match the image and Compose file to the same revision. For this unreleased candidate, build locally on the target Docker engine.
+Use the Compose file and exact image tag from the same [release](https://github.com/solarssk/drive-scanner-bridge/releases).
 Use a separate project, spare address and disposable destination for a rehearsal.
 
 1. Copy [.env.example](../.env.example) to `.env` in a fresh checkout. Set `SMB1_STATIC_IP` (receiver),
    `SMB1_SCANNER_IP` (printer) and `SYNOLOGY_HOST` (DSM). Adjust the Drive user and folder if needed.
-2. Create two different UTF-8 files under `secrets/`. Put one password per file.
+2. Create two UTF-8 files under `secrets/`, with different passwords by default. Put one password per file.
    Use `smb1_password` for the scanner (no colon) and `synology_password` for DSM.
    Allow UID 1048 to read the files and traverse the directory. Restrict other users.
-3. Build from the repository root and check the external network.
+3. Pull the published image from the repository root and check the external network.
 
    ```bash
-   docker build -t scanner-drive-bridge-receiver:local ./uploader
+   docker compose pull
    docker network inspect smb1_network
    ```
 
@@ -79,8 +78,7 @@ For a fresh installation, choose one of the following methods.
 
 ## Install with Portainer
 
-1. In **Images**, verify that the target engine has `scanner-drive-bridge-receiver:local`.
-   Keep automatic image pulling off for this unpublished build.
+1. In **Images**, pull `ghcr.io/solarssk/drive-scanner-bridge:1.0.0` for the target engine.
 2. In **Stacks**, create a test stack with the contents of [docker-compose.yml](../docker-compose.yml).
    Set the three required values above and `PROJECT_DIR` to the absolute **host** directory containing
    `secrets/`. Keep passwords out of the web editor and stack environment.
