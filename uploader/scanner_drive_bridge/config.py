@@ -295,7 +295,7 @@ def receiver_settings() -> tuple[Config, str]:
     config = Config.from_env(require_password_file=True)
     if ":" in scanner_password or scanner_password.splitlines() != [scanner_password]:
         raise ConfigError("SMB1_PASSWORD_FILE must contain one line without a colon")
-    if scanner_password == config.synology_password:
+    if scanner_password == config.synology_password and not _get_bool("SMB1_ALLOW_SHARED_PASSWORD", False):
         raise ConfigError("use different passwords for the scanner and Drive")
     destination = config.synology_destination
     parts = destination.rstrip("/").split("/")

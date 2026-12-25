@@ -26,7 +26,8 @@ Keep the original project and secrets available for rollback.
    Confirm that the old receiver released its address.
 3. Follow [image and password setup](deployment.md#choose-an-install-path). Move the share password out of
    `SMB_PRT01_PASSWORD` and into its file. If it matched the DSM password, choose a different
-   scanner password and update the printer profile. Keep the old settings in the encrypted backup.
+   scanner password and update the printer profile, or explicitly enable the
+   [legacy credential exception](security.md#secrets-and-credentials). Keep the old settings in the encrypted backup.
 4. Replace the stack definition. In Compose, run the [preflight](deployment.md#install-with-docker-compose)
    and start the service. In Portainer, update the existing stack with the new definition
    and check all mounts before deploying. Leave the old Samba service stopped.

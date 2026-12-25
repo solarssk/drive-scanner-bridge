@@ -1,6 +1,6 @@
 # Changelog
 
-[Unreleased](#unreleased) · [0.1.7](#017---2026-10-09) · [All releases](https://github.com/solarssk/drive-scanner-bridge/releases) · [Upgrade guide](docs/deployment.md#update-to-a-new-release)
+[Unreleased](#unreleased) · [1.0.0](#100---2026-12-25) · [0.1.7](#017---2026-10-09) · [All releases](https://github.com/solarssk/drive-scanner-bridge/releases) · [Upgrade guide](docs/deployment.md#update-to-a-new-release)
 
 Entries under **Unreleased** describe work on `main`. Choose the matching
 release heading to check what your installed image includes.
@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-25
+
 ### Changed
 
-- Run SMB1 reception and Drive delivery in one container. The development
-  Compose file uses a local receiver image. Before switching from 0.1.7,
+- Run SMB1 reception and Drive delivery in one container. The published
+  Compose file pins the 1.0.0 receiver image. Before switching from 0.1.7,
   [back up both volumes](docs/deployment.md#backup), set the printer address
   and prepare separate scanner and Drive password files.
 
@@ -27,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to DSM. Check the NAS certificate and any custom CA bundle before upgrading.
 
 ### Added
+
+- Allow explicitly opting into shared scanner and Drive passwords during migration with
+  `SMB1_ALLOW_SHARED_PASSWORD=true`. Different passwords remain the default.
 
 - Support multi-session PDF scans and private write checks with
   `SMB1_MULTIPART_PDF=true`. Keep unfinished PDF fragments out of Drive.
