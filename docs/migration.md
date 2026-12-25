@@ -18,6 +18,17 @@
 For a rehearsal, restore isolated copies of both volumes and use a spare address.
 Keep the original project and secrets available for rollback.
 
+The cutover uses the same scanner address and preserves the two data volumes. Only one receiver owns the address at a time.
+
+```mermaid
+flowchart TD
+    O["0.1.7 · Samba + uploader"] --> B["Stop both and back up"]
+    B --> N["1.0.0 · one receiver"]
+    N --> V{"Control scan passes?"}
+    V -->|"Yes"| A["Keep new stack"]
+    V -->|"No"| R["Reconcile scans and restore"]
+```
+
 1. Pause scanning. Check open writes, pending jobs and the actual mounts. Save the old Compose
    file, stack settings and exact image versions. In the **old** project stop `smb1`, then
    `drive-uploader`. [Back up the stopped stack](deployment.md#backup).

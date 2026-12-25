@@ -6,7 +6,7 @@
 
 | Device or service | Version | Evidence |
 |---|---|---|
-| Canon MAXIFY MB5100 series | Firmware 4.020 | Classic NTLMv2 on TCP 445; physical 2-, 10- and 12-page PDFs reached Drive with matching SHA-256. An independent emulator also verified multipart delivery on the packaged receiver. |
+| Canon MAXIFY MB5100 series | Firmware 4.020 | Classic NTLMv2 on TCP 445; physical 2-, 10- and 12-page PDFs reached Drive with matching SHA-256. An independent emulator also verified multipart delivery on the packaged receiver. The final physical scan on published 1.0.0 reached Drive with matching SHA-256. |
 | Synology DSM | 7.4.1 | API discovery and physical delivery. |
 | Synology Drive Server | 4.0.3 / 4.0.4 | Files API v11; discovery fixture for 4.0.4. |
 | Independent SMB client | NT1 | Packaged receiver tests on TCP 445 and 139, classic and extended NTLMv2. |

@@ -4,11 +4,15 @@
 
 [Project home](../README.md) · [Release history](../CHANGELOG.md) · [Report a security issue](../SECURITY.md)
 
+![A scanner, the bridge and a NAS connected in a single workflow](assets/scanner-bridge-hero.jpg)
+
 ## Start here
 
-1. [Check scanner compatibility](compatibility.md) and [check the prerequisites](deployment.md#before-you-start) and reserve a receiver address.
-2. Pick [Docker Compose](deployment.md#install-with-docker-compose) or [Portainer](deployment.md#install-with-portainer).
-3. [Check the Drive account](deployment.md#check-that-it-works) and [send a test page](deployment.md#send-your-first-scan).
+| | What to do |
+|---|---|
+| 🔍 **Prepare** | [Check compatibility](compatibility.md), [prerequisites](deployment.md#before-you-start) and reserve a receiver address. |
+| 📦 **Install** | Choose [Docker Compose](deployment.md#install-with-docker-compose) or [Portainer](deployment.md#install-with-portainer). |
+| ✅ **Verify** | [Check the Drive account](deployment.md#check-that-it-works) and [send a test page](deployment.md#send-your-first-scan). |
 
 ## Run the bridge
 
@@ -20,6 +24,8 @@
 | A long scan arrives incomplete | [Check multipart behavior](compatibility.md#canon-maxify-setup) and [recover safely](troubleshooting.md#multipart-scan-missing-or-incomplete) |
 | The NAS has a private certificate | [Configure trust](security.md#tls-to-the-nas) |
 | An upload has an uncertain result | [Check delivery before retrying](architecture.md#resolve-an-unverified-upload) |
+
+---
 
 ## Maintain the installation
 
