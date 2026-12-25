@@ -2,10 +2,10 @@
 
 <p align="center">
   <strong>Keep your old scanner. Send documents straight to Synology Drive.</strong><br>
-  One self-hosted Docker container, no Samba required, no SMB1 on DSM.
+  One self-hosted Docker container with a built-in SMB1 receiver. No separate Samba container or SMB1 on DSM.
 </p>
 
-![A scanner, the bridge and a NAS connected in a single workflow](docs/assets/scanner-bridge-hero.jpg)
+![A scanner and a NAS linked by a software Docker container](docs/assets/scanner-bridge-hero.jpg)
 
 <p align="center">
   <a href="https://github.com/solarssk/drive-scanner-bridge/actions/workflows/ci.yml"><img src="https://github.com/solarssk/drive-scanner-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

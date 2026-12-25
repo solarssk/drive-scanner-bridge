@@ -1,7 +1,7 @@
 [project]
 name = "scanner-drive-bridge"
 version = "1.0.0"
-description = "Scan to Synology Drive from legacy SMB1 printers without enabling SMB1 on DSM."
+description = "One Docker container with a built-in SMB1 scanner receiver that sends documents to Synology Drive."
 keywords = ["synology", "synology-drive", "scanner", "scan-to-folder", "smb1", "ntlmv2", "docker", "self-hosted"]
 requires-python = ">=3.13"
 dependencies = [

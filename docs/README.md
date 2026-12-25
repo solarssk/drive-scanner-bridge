@@ -4,7 +4,7 @@
 
 [Project home](../README.md) · [Release history](../CHANGELOG.md) · [Report a security issue](../SECURITY.md)
 
-![A scanner, the bridge and a NAS connected in a single workflow](assets/scanner-bridge-hero.jpg)
+![A scanner and a NAS linked by a software Docker container](assets/scanner-bridge-hero.jpg)
 
 ## Start here
 
