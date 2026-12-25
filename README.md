@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/solarssk/drive-scanner-bridge" alt="MIT License"></a>
 </p>
 
-**[Quick start](#quick-start)** · **[Scanner compatibility](docs/compatibility.md)** · **[Migration from 0.1.7](docs/migration.md)** · **[All guides](docs/README.md)**
+**[Quick start](#quick-start)** · **[Scanner compatibility](docs/compatibility.md)** · **[Upgrade and rollback](docs/migration.md)** · **[All guides](docs/README.md)**
 
 ---
 
@@ -78,8 +78,6 @@ docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connecti
 The published image is [`ghcr.io/solarssk/drive-scanner-bridge:1.0.0`](https://github.com/solarssk/drive-scanner-bridge/pkgs/container/drive-scanner-bridge).
 
 > [!TIP]
-> Already running 0.1.7 with Samba? Follow the [migration and rollback guide](docs/migration.md) before changing your stack.
-
 ## Scanner compatibility
 
 | Tested device | Firmware | Result |
@@ -109,7 +107,7 @@ use separate credentials and verify the NAS certificate.
 
 | | Guides |
 |---|---|
-| 🚀 **Install** | [Deployment](docs/deployment.md) · [Migration](docs/migration.md) |
+| 🚀 **Install** | [Deployment](docs/deployment.md) · [Upgrade and rollback](docs/migration.md) |
 | ⚙️ **Operate** | [Configuration](docs/configuration.md) · [Troubleshooting](docs/troubleshooting.md) |
 | 🔍 **Understand** | [Architecture](docs/architecture.md) · [Compatibility](docs/compatibility.md) · [Security](docs/security.md) |
 | 🛠️ **Develop** | [Development](docs/development.md) · [Maintenance](docs/maintenance.md) · [Releasing](docs/releasing.md) |

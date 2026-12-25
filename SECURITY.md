@@ -14,7 +14,7 @@ This personal project has no guaranteed response time.
 
 ## Supported versions
 
-Report issues in the latest published release or the current candidate on `main`.
+Report issues in the latest published release or current code on `main`.
 Older releases may need to be upgraded to receive a fix. This is a best-effort personal project.
 
 ## Scope
@@ -23,7 +23,6 @@ Older releases may need to be upgraded to receive a fix. This is a best-effort p
 |---|---|
 | Uploader, Drive API client or the embedded receiver or Compose configuration shipped here | [Private advisory](https://github.com/solarssk/drive-scanner-bridge/security/advisories/new) |
 | DSM or Synology Drive Server itself | Synology |
-| Samba itself | Samba project |
 | Ordinary bug, feature request or documentation typo | [Public issue](https://github.com/solarssk/drive-scanner-bridge/issues/new/choose) |
 
 For configuration help, see [secrets and credentials](docs/security.md#secrets-and-credentials)

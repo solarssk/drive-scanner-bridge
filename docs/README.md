@@ -32,7 +32,7 @@
 | Task | Guide |
 |---|---|
 | Settings | [Configuration](configuration.md) |
-| Back up or upgrade | [Backup](deployment.md#backup) · [Migration and rollback](migration.md) |
+| Back up or upgrade | [Backup](deployment.md#backup) · [Upgrade and rollback](migration.md) |
 | Protect the installation | [Security](security.md) |
 | Device qualification | [Compatibility](compatibility.md) |
 
@@ -44,4 +44,4 @@
 | Make a change | [Contributing](../CONTRIBUTING.md), [development](development.md) and [documentation rules](AGENTS.md) |
 | Investigate CI | [Workflow jobs](../.github/workflows/README.md) and [helper scripts](../scripts/README.md) |
 | Maintain the repository | [Maintenance](maintenance.md) and [release procedure](releasing.md) |
-| Track the embedded receiver | [Roadmap](roadmap/README.md) |
+| Track planned improvements | [Roadmap](roadmap/README.md) |

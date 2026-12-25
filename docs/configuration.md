@@ -1,7 +1,7 @@
 # Configuration
 
 **In short:** set values in `.env` or Portainer, then recreate the affected container.
-A restart alone keeps the old environment. The reference covers 1.0.0. For the previous two-container layout, see the [0.1.7 Compose file](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docker-compose.yml).
+A restart alone keeps the old environment. The reference covers the current single-container release.
 
 | Task | Start here |
 |---|---|
@@ -127,15 +127,14 @@ Run the check by hand with
 ## Scanner address check
 
 The built-in receiver checks both addresses before accepting scans.
-These settings apply to the embedded receiver, not the 0.1.7 Samba stack.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
 | `SMB1_SCANNER_IP` | Required | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
 | `SMB1_MULTIPART_PDF` | `false` | Enable for Canon MAXIFY multi-session PDF scans. See [scanner compatibility](compatibility.md#canon-maxify-setup). |
-| `SMB1_ALLOW_SHARED_PASSWORD` | `false` | Explicit legacy migration exception allowing identical scanner and Drive passwords. Keep disabled for new installations. See [credential risks](security.md#secrets-and-credentials). |
-| `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. |
+| `SMB1_ALLOW_SHARED_PASSWORD` | `false` | Explicit exception allowing identical scanner and Drive passwords. Keep disabled for new installations. See [credential risks](security.md#secrets-and-credentials). |
+| `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the built-in receiver. Use one line without a colon. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers
 are rejected. Keep the receiver on the scanner network and restrict access at the
@@ -157,7 +156,7 @@ Use a free receiver address and the read-only secrets mount. Run before starting
 the share `printshare` and the scanner account `prt01`. Prepare two
 UTF-8 password files in `secrets/`, named `smb1_password` and `synology_password`.
 Each file must contain one password and be readable by the container user.
-Do not change the working scanner or Samba service during this check.
+Do not change the working scanner or receiver during this check.
 
 ```sh
 docker compose run --rm --entrypoint python3 drive-uploader -m scanner_drive_bridge.smb1_server.preflight --deployment
@@ -167,7 +166,7 @@ This checks the two addresses, the Drive HTTPS configuration, the upload account
 an absolute destination such as `/team-folders/printer` and both password files.
 It never falls back to a plain Drive password for this check. A successful result
 does not enable the embedded receiver or verify either password against a device.
-Before migration, verify on the isolated scanner network that the printer can
+Before deployment, verify on the isolated scanner network that the printer can
 connect and that another client and the DSM-facing network cannot reach either
 TCP 445 or 139.
 
@@ -175,7 +174,7 @@ The [standalone rehearsal](deployment.md#rehearse-the-single-service-layout)
 uses [.env.preflight.example](../.env.preflight.example). Both IPv4 values
 and the HTTPS origin are mandatory. The read-only mount comes from
 `preflight-secrets/` under the project directory. Keep the two synthetic
-filenames shown in the rehearsal. The legacy Samba password is unused.
+filenames shown in the rehearsal.
 
 ## Compose-only settings
 

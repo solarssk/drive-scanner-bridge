@@ -15,11 +15,9 @@
 ## What this repository is
 
 A Python service (`drive-scanner-bridge`) that uploads scans from a legacy SMB1 scanner to
-Synology Drive through the Drive API. In 0.1.x it runs as two containers: a Samba container
-(`dperson/samba`) that the scanner writes to, and the uploader in `uploader/`. The plan to
-replace Samba with an embedded SMB1 server (one container) is in
-[docs/roadmap/1.0.0-single-container-smb1.md](docs/roadmap/1.0.0-single-container-smb1.md).
-Do not start that work unless you were asked to.
+Synology Drive through the Drive API. The service runs in one Docker container with a built-in
+SMB1 receiver. See [architecture](docs/architecture.md) and [deployment](docs/deployment.md)
+for the current design.
 
 ## Repository standard
 

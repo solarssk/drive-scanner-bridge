@@ -1,6 +1,6 @@
 # Compatibility
 
-**In short:** check the scanner protocol, firmware and scan behavior before replacing a working Samba deployment.
+**In short:** check the scanner protocol, firmware and scan behavior before deploying the bridge.
 
 ## Verified configurations
 
@@ -11,7 +11,7 @@
 | Synology Drive Server | 4.0.3 / 4.0.4 | Files API v11; discovery fixture for 4.0.4. |
 | Independent SMB client | NT1 | Packaged receiver tests on TCP 445 and 139, classic and extended NTLMv2. |
 
-See the [hardware checklist](roadmap/1.0.0-single-container-smb1.md#what-only-the-real-scanner-can-tell-us).
+See [Test another scanner](#test-another-scanner).
 A software client is not proof that another scanner or firmware works.
 
 ## Canon MAXIFY setup

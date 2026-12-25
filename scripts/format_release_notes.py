@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Format a CHANGELOG.md section into GitHub Release notes.
 
-Usage: format_release_notes.py <version>      e.g. 0.1.3
+Usage: format_release_notes.py <version>      e.g. 1.0.0
 
 Prints the notes to stdout. Exits non-zero when CHANGELOG.md has no section for the version.
 """
@@ -107,7 +107,7 @@ def build_release_notes(version: str, changelog: str | None = None) -> str:
 
 def main() -> None:
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: format_release_notes.py <version>   e.g. 0.1.3")
+        raise SystemExit("Usage: format_release_notes.py <version>   e.g. 1.0.0")
     sys.stdout.write(build_release_notes(sys.argv[1]))
 
 

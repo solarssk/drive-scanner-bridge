@@ -2,13 +2,13 @@
 
 **In short:** the uploader asks DSM which API versions it supports before signing in.
 
-| Verified on the original NAS | Value |
+| Verified on Synology | Value |
 |---|---|
-| DSM / Drive Server | 7.4.1 / 4.0.3 |
+| DSM / Drive Server | 7.4.1 / 4.0.3 and 4.0.4 |
 | Files API | Version 11 |
 | Upload | `path` includes the filename and `type` is `file` |
 
-This records the Samba deployment. The embedded receiver still needs a hardware trial.
+The published embedded receiver has been verified with a physical scanner. See [compatibility](compatibility.md).
 
 ## Contents
 

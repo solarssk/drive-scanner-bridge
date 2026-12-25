@@ -24,7 +24,7 @@ See the [workflow jobs](../.github/workflows/README.md#the-jobs-in-ciyml) for th
 ## format_release_notes.py
 
 ```bash
-python3 scripts/format_release_notes.py 0.1.7 > release-notes.md
+python3 scripts/format_release_notes.py 1.0.0 > release-notes.md
 ```
 
 - Takes a plain `X.Y.Z` version. Anything else is rejected.

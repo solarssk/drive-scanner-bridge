@@ -130,15 +130,11 @@ filter out findings with no published fix.
 | `release-image.yml` | CRITICAL and HIGH findings that have a fix, for `amd64` and `arm64` separately | Stops the publish. The image is scanned **before** it is pushed. |
 
 <details>
-<summary>Why the thresholds differ and why the base image changed</summary>
+<summary>Why the thresholds differ</summary>
 
 Pull requests are gated only on CRITICAL because HIGH findings in operating system
 packages often trail Google's own distroless rebuilds by days. Gating every pull request
 on them would block unrelated work for something no code change here can fix.
-
-The base moved from `python3-debian12` to `python3-debian13` in 0.1.1. The debian12 image
-had not picked up Debian's fixes for weeks (25 fixable HIGH findings, red in the weekly
-scan from 2026-09-14). The debian13 image had no fixable CRITICAL or HIGH findings.
 
 </details>
 

@@ -62,8 +62,8 @@ SBOM from each scanned image, and the release workflow attaches them to the Rele
 
 ## Prepare a release
 
-1. **Milestone.** Verify every acceptance criterion before closing or moving an issue. See [candidate evidence](roadmap/1.0.0-single-container-smb1.md#release-criteria). The milestone is named like the version,
-   for example `0.1.7`.
+1. **Milestone.** Verify every acceptance criterion before closing or moving an issue. See [release criteria](roadmap/1.0.0-single-container-smb1.md#release-criteria). The milestone is named like the version,
+   for example `1.1.0`.
 2. **Version.** Bump the version everywhere it is written:
    - `uploader/pyproject.toml`
    - `uploader/scanner_drive_bridge/__init__.py`
