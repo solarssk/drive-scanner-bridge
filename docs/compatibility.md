@@ -1,6 +1,6 @@
 # Compatibility
 
-**In short:** check the scanner protocol, firmware and scan behavior before replacing a working Samba deployment.
+**In short:** check the scanner protocol, firmware and scan behavior before deploying the bridge.
 
 ## Verified configurations
 
@@ -11,7 +11,7 @@
 | Synology Drive Server | 4.0.3 / 4.0.4 | Files API v11; discovery fixture for 4.0.4. |
 | Independent SMB client | NT1 | Packaged receiver tests on TCP 445 and 139, classic and extended NTLMv2. |
 
-See the [hardware checklist](roadmap/1.0.0-single-container-smb1.md#what-only-the-real-scanner-can-tell-us).
+See [Test another scanner](#test-another-scanner).
 A software client is not proof that another scanner or firmware works.
 
 ## Canon MAXIFY setup
@@ -55,7 +55,7 @@ Check [resource limits](architecture.md#the-scanner-side) and [recovery](trouble
 4. Verify the complete document in Drive. Compare bytes by SHA-256 where possible.
 5. Interrupt a scan and confirm an incomplete file does not reach Drive.
 
-[Report compatibility](https://github.com/solarssk/drive-scanner-bridge/issues/new/choose) with model, firmware, protocol and results.
+[Report compatibility](https://github.com/solarssk/drive-scanner-bridge/issues/new?template=compatibility.yml) with model, firmware, protocol and results.
 Do not post credentials, private scans or network identifiers.
 
 ---

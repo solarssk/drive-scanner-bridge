@@ -1,11 +1,19 @@
 [project]
 name = "scanner-drive-bridge"
 version = "1.0.0"
-description = "Bridges a legacy SMB1 scanner inbox to Synology Drive via the Drive API, bypassing the Synology Drive filesystem-event bug."
+description = "One Docker container with a built-in SMB1 scanner receiver that sends documents to Synology Drive."
+keywords = ["synology", "synology-drive", "scanner", "scan-to-folder", "smb1", "ntlmv2", "docker", "self-hosted"]
 requires-python = ">=3.13"
 dependencies = [
     "requests>=2.31,<3",
 ]
+
+[project.urls]
+Homepage = "https://github.com/solarssk/drive-scanner-bridge"
+Documentation = "https://github.com/solarssk/drive-scanner-bridge/tree/main/docs"
+Repository = "https://github.com/solarssk/drive-scanner-bridge"
+Issues = "https://github.com/solarssk/drive-scanner-bridge/issues"
+Changelog = "https://github.com/solarssk/drive-scanner-bridge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

@@ -28,12 +28,8 @@ COPY pyproject.toml ./
 COPY scanner_drive_bridge ./scanner_drive_bridge
 RUN pip install --no-cache-dir --target=/deps --no-deps .
 
-# distroless only defines root/nobody/nonroot. Append an entry for
-# 1048:100 -- chosen to match the DSM user `prt01` and the smb1-printer
-# container's USERID/GROUPID, so files Samba writes into the shared
-# `scanner_incoming` volume are readable/removable by this container
-# without chmod tricks -- onto its actual passwd/group files (rather than
-# this stage's own, much larger Debian ones).
+# Define a dedicated non-root identity for the receiver and its data volumes.
+# Retain the distroless passwd/group files rather than the builder's copies.
 COPY --from=distroless-base /etc/passwd /etc/group /etc/
 RUN echo 'bridge:x:100:' >> /etc/group \
  && echo 'bridge:x:1048:100:bridge:/nonexistent:/sbin/nologin' >> /etc/passwd \

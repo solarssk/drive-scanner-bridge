@@ -2,10 +2,10 @@
 
 <p align="center">
   <strong>Keep your old scanner. Send documents straight to Synology Drive.</strong><br>
-  One self-hosted Docker container, no Samba required, no SMB1 on DSM.
+  One self-hosted Docker container with a built-in SMB1 receiver. No separate Samba container or SMB1 on DSM.
 </p>
 
-![A scanner, the bridge and a NAS connected in a single workflow](docs/assets/scanner-bridge-hero.jpg)
+![A scanner and a NAS linked by a software Docker container](docs/assets/scanner-bridge-hero.jpg)
 
 <p align="center">
   <a href="https://github.com/solarssk/drive-scanner-bridge/actions/workflows/ci.yml"><img src="https://github.com/solarssk/drive-scanner-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -21,13 +21,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/solarssk/drive-scanner-bridge" alt="MIT License"></a>
 </p>
 
-**[Quick start](#quick-start)** · **[Scanner compatibility](docs/compatibility.md)** · **[Migration from 0.1.7](docs/migration.md)** · **[All guides](docs/README.md)**
+**[Quick start](#quick-start)** · **[Scanner compatibility](docs/compatibility.md)** · **[Upgrade and rollback](docs/migration.md)** · **[All guides](docs/README.md)**
 
 ---
 
 ## How it works
 
-Many older scanners can send files only over SMB1. Drive Scanner Bridge accepts those scans on a restricted network and uses the Synology Drive API to deliver them over verified HTTPS.
+Older printers and multifunction devices, such as the Canon MAXIFY, may offer **scan to folder** only over SMB1. Drive Scanner Bridge receives those scans on a restricted network and sends documents to Synology Drive over verified HTTPS. You can scan to your NAS without enabling SMB1 on DSM or deploying a separate Samba container.
 
 ```mermaid
 flowchart LR
@@ -59,15 +59,25 @@ See the [architecture guide](docs/architecture.md) for the upload history, retri
 | 2. Install | [Docker Compose](docs/deployment.md#install-with-docker-compose) or [Portainer](docs/deployment.md#install-with-portainer) |
 | 3. Verify | [Check the connection and send a test scan](docs/deployment.md#check-that-it-works) |
 
-The image is available on GHCR:
+For a fresh Docker Compose installation, start with the published release:
 
-```text
-ghcr.io/solarssk/drive-scanner-bridge:1.0.0
+```bash
+git clone --branch 1.0.0 https://github.com/solarssk/drive-scanner-bridge.git
+cd drive-scanner-bridge
+cp .env.example .env
 ```
 
-> [!TIP]
-> Already running 0.1.7 with Samba? Follow the [migration and rollback guide](docs/migration.md) before changing your stack.
+[Prepare the scanner network and configure the account and password files](docs/deployment.md#choose-an-install-path) before starting:
 
+```bash
+docker compose pull
+docker compose up -d --wait
+docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connection
+```
+
+The published image is [`ghcr.io/solarssk/drive-scanner-bridge:1.0.0`](https://github.com/solarssk/drive-scanner-bridge/pkgs/container/drive-scanner-bridge).
+
+> [!TIP]
 ## Scanner compatibility
 
 | Tested device | Firmware | Result |
@@ -75,7 +85,7 @@ ghcr.io/solarssk/drive-scanner-bridge:1.0.0
 | Canon MAXIFY MB5100 series | 4.020 | Physical multi-page PDFs delivered to Drive; release 1.0.0 verified on hardware. |
 | Synology DSM / Drive Server | 7.4.1 / 4.0.4 | Files API v11 verified. |
 
-Other devices must be qualified individually. See [settings, limits and qualification steps](docs/compatibility.md).
+Other devices must be qualified individually. See [settings, limits and qualification steps](docs/compatibility.md), or [report your scanner](https://github.com/solarssk/drive-scanner-bridge/issues/new?template=compatibility.yml).
 
 ## Configuration
 
@@ -97,7 +107,7 @@ use separate credentials and verify the NAS certificate.
 
 | | Guides |
 |---|---|
-| 🚀 **Install** | [Deployment](docs/deployment.md) · [Migration](docs/migration.md) |
+| 🚀 **Install** | [Deployment](docs/deployment.md) · [Upgrade and rollback](docs/migration.md) |
 | ⚙️ **Operate** | [Configuration](docs/configuration.md) · [Troubleshooting](docs/troubleshooting.md) |
 | 🔍 **Understand** | [Architecture](docs/architecture.md) · [Compatibility](docs/compatibility.md) · [Security](docs/security.md) |
 | 🛠️ **Develop** | [Development](docs/development.md) · [Maintenance](docs/maintenance.md) · [Releasing](docs/releasing.md) |

@@ -4,7 +4,7 @@
 
 [Project home](../README.md) · [Release history](../CHANGELOG.md) · [Report a security issue](../SECURITY.md)
 
-![A scanner, the bridge and a NAS connected in a single workflow](assets/scanner-bridge-hero.jpg)
+![A scanner and a NAS linked by a software Docker container](assets/scanner-bridge-hero.jpg)
 
 ## Start here
 
@@ -32,7 +32,7 @@
 | Task | Guide |
 |---|---|
 | Settings | [Configuration](configuration.md) |
-| Back up or upgrade | [Backup](deployment.md#backup) · [Migration and rollback](migration.md) |
+| Back up or upgrade | [Backup](deployment.md#backup) · [Upgrade and rollback](migration.md) |
 | Protect the installation | [Security](security.md) |
 | Device qualification | [Compatibility](compatibility.md) |
 
@@ -44,4 +44,4 @@
 | Make a change | [Contributing](../CONTRIBUTING.md), [development](development.md) and [documentation rules](AGENTS.md) |
 | Investigate CI | [Workflow jobs](../.github/workflows/README.md) and [helper scripts](../scripts/README.md) |
 | Maintain the repository | [Maintenance](maintenance.md) and [release procedure](releasing.md) |
-| Track the embedded receiver | [Roadmap](roadmap/README.md) |
+| Track planned improvements | [Roadmap](roadmap/README.md) |

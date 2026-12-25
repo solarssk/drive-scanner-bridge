@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Do **not** paste passwords, session ids or the contents of `secrets/` or `.env`.
-        For anything touching credentials, DSM authentication or the SMB1/Samba auth
+        For anything touching credentials, DSM authentication or the SMB1 authentication
         settings use the private security advisory link instead of this form.
   - type: textarea
     id: what-happened
@@ -26,7 +26,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The image tag from docker-compose.yml (for example 0.1.7)
+      description: The image tag from docker-compose.yml (for example 1.0.0)
     validations:
       required: true
   - type: dropdown

@@ -1,23 +1,18 @@
 # Roadmap
 
-**In short:** 1.0.0 replaces Samba with an embedded receiver while keeping the scanner destination unchanged.
+**In short:** the single-container receiver shipped in 1.0.0. Future improvements are tracked in GitHub issues and milestones.
 
-[All guides](../README.md) · [Published changes](../../CHANGELOG.md) · [Full 1.0.0 design](1.0.0-single-container-smb1.md)
-
-## Which instructions apply?
-
-| Goal | Use |
+| Task | Where |
 |---|---|
-| Maintain the previous two-container stack | [Installation guide](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md) |
-| Test the candidate layout on an isolated host | [One-shot Compose rehearsal](../deployment.md#rehearse-the-single-service-layout) |
-| Review work in progress | [Release checklist](1.0.0-single-container-smb1.md#release-checklist) |
-| Plan acceptance testing | [Hardware checks](1.0.0-single-container-smb1.md#what-only-the-real-scanner-can-tell-us) |
-
-The rehearsal checks configuration and exits. Keep the existing receiver in place
-until access controls and delivery have been verified with the scanner.
+| Use the bridge | [Deployment](../deployment.md) and [compatibility](../compatibility.md) |
+| Track planned improvements | [Open issues](https://github.com/solarssk/drive-scanner-bridge/issues) and [milestones](https://github.com/solarssk/drive-scanner-bridge/milestones) |
+| See published changes | [Releases](https://github.com/solarssk/drive-scanner-bridge/releases) |
+| Test the receiver | [Receiver verification](1.0.0-single-container-smb1.md) |
 
 ## How a plan is used
 
-1. Add `<version>-<short-name>.md` here and link it from this page.
-2. Track the work in a milestone named after the version, with an issue for each task.
-3. When the release ships, update its status here and record the result in the changelog.
+1. Add a milestone for the planned release and an issue for each task.
+2. Record acceptance criteria and verification evidence in the issues.
+3. When the release ships, record results in the changelog and close the milestone.
+
+[All guides](../README.md)

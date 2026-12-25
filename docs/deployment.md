@@ -27,7 +27,7 @@
 ## Before you start
 
 > [!WARNING]
-> This build requires NT1 with NTLMv2. Test the printer before retiring Samba.
+> This build requires NT1 with NTLMv2. Check scanner compatibility before deployment.
 > Keep SMB1 disabled on DSM. Restrict the scanner network to the intended printer.
 
 | Check | Expected result |
@@ -36,6 +36,9 @@
 | Addresses | One free receiver IP on that network and a different, fixed source IP for the printer |
 | Drive | A writable test Team Folder and an HTTPS origin reachable from the container with a trusted certificate |
 | Storage | Writable inbox and state volumes for UID 1048, GID 100. Keep a verified [backup](#backup) before upgrading. |
+
+> [!NOTE]
+> On a Synology NAS with an older Linux kernel, the non-root receiver may fail to bind TCP 139 or 445 even with `NET_BIND_SERVICE`. Prefer the default non-root setup when it works. If binding fails and the kernel has no `net.ipv4.ip_unprivileged_port_start` setting, a deployment-specific alternative is `user: "0:100"` with only `NET_BIND_SERVICE`, `cap_drop: [ALL]`, `no-new-privileges` and a read-only container filesystem. Restrict its writable mounts to the bridge inbox and state, and make the password file readable only by the container user. This runs as root inside the container; never use privileged mode or enable SMB1 on DSM.
 
 ## Choose an install path
 
@@ -54,8 +57,7 @@ Use a separate project, spare address and disposable destination for a rehearsal
    docker network inspect smb1_network
    ```
 
-If you are moving from 0.1.7, follow [the migration steps](#update-to-a-new-release) before starting.
-For a fresh installation, choose one of the following methods.
+Choose one of the following installation methods.
 
 ## Install with Docker Compose
 
@@ -136,7 +138,7 @@ The Drive path `/team-folders/printer` belongs in the uploader settings. For Can
 ## Update to a new release
 
 Follow the [migration guide](migration.md#update-to-a-new-release). Preserve both named volumes,
-the old stack and exact image versions. Do not start the new receiver until Samba releases its address.
+the previous stack definition and exact image versions. Stop the current receiver before starting its replacement.
 
 ## Roll back
 
@@ -145,13 +147,13 @@ backup, reconcile deliveries and use fresh volumes. Never run the older binary o
 
 ## Backup
 
-Pause intake and wait for open writes. Run `docker compose stop drive-uploader` for the single service. On 0.1.7 [stop Samba first](#roll-back). Confirm all writers have stopped. Save these together under one
+Pause intake and wait for open writes. Run `docker compose stop drive-uploader`. Confirm all writers have stopped. Save these together under one
 backup ID with restricted access.
 
 - The entire `scanner_incoming` volume, including hidden files.
 - The complete stopped `uploader_state` volume, including any SQLite WAL and
   sidecar files. Copying only the database can miss committed work.
-- The stack definition, pinned image versions, network settings, Samba state,
+- The stack definition, pinned image versions, network settings,
   configuration, certificates and secrets. Encrypt the backup.
 
 Restore to an isolated directory and check file digests, ownership and

@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Existing release tag to build, e.g. 0.1.1"
+        description: "Existing release tag to build, e.g. 1.0.0"
         required: true
         type: string
       publish:
