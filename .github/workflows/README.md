@@ -47,6 +47,6 @@ flowchart TD
 | `sonar` (`Sonar`) | Checks token presence, runs SonarQube Cloud and waits for the quality gate. |
 | `codecov` (`Codecov`) | Uploads coverage and test results independently. Either upload can fail the job. |
 | `build-image` (`Build uploader image`) | Builds uploader and receiver images. Tests fresh startup, restored volumes, IP handoff, rejected logins and authenticated transfers on both ports. Trivy blocks fixable CRITICAL findings in either image. |
-| `compose-lint` (`Validate docker-compose.yml`) | Renders both layouts and checks both single-service configurations |
+| `compose-lint` (`Validate docker-compose.yml`) | Renders the Compose stack and preflight configuration |
 | `lint-workflows` (`Lint workflows (actionlint, zizmor)`) | `actionlint` for correctness (with `shellcheck`), `zizmor` for safety. Both are pinned; `actionlint` is checksum-verified. |
 | `secret-scan` (`Secret scan (gitleaks)`) | `gitleaks`, scoped to the commits the run introduces, checksum-verified |

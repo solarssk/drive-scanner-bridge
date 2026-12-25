@@ -151,7 +151,7 @@ pip-compile --generate-hashes --strip-extras --allow-unsafe -o requirements-dev.
 
 Keep the `.in` files in sync with `pyproject.toml`. Unit tests check that the runtime list and
 every dev extra match, that each pin has hashes, and that the dev lock keeps the runtime pins. CI
-also installs the runtime lock plus the package with `--no-deps` (as the Dockerfile does) in a
+runs pip-audit and installs the runtime lock plus the package with `--no-deps` (as the Dockerfile does) in a
 throwaway venv and runs `pip check`, which fails if `pyproject.toml` declares a dependency the
 lock does not contain.
 

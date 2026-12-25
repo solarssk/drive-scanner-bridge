@@ -400,6 +400,21 @@ def test_destination_not_found_logs_warning_but_does_not_crash(make_config, capl
     state.close()
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_nested_destination_verification(make_config, caplog, fails):
+    config = make_config(synology_destination="/team-folders/printer/test-folder")
+    client = FakeSynologyClient(remote_files=SynologyAPIError("private-marker") if fails else [])
+    worker, state, _ = _build_worker(config, client)
+    with caplog.at_level(logging.INFO):
+        worker.startup()
+    assert client.listings == [config.synology_destination]
+    expected = "could not verify destination folder" if fails else "destination folder verified"
+    assert expected in caplog.text
+    assert "private-marker" not in caplog.text
+    assert "was not found" not in caplog.text
+    state.close()
+
+
 def test_local_retention_does_not_delete_new_file_reusing_expired_filename(make_config):
     # Regression test: the scanner reuses filenames across genuinely
     # different scans (see state.py). If an old, already-expired "uploaded"
@@ -752,7 +767,7 @@ def test_unknown_delivery_only_rechecks_until_verified(make_config, outcome):
 
     item = {"name": path.name, "size": 4, "file_id": "1"}
     client.remote_files = [None, item, dict(item, sha256="wrong"), dict(item, name="page (1).pdf", sha256=digest)]
-    worker, state, _ = _build_worker(make_config(synology_destination="/other"), client, clock)
+    worker, state, _ = _build_worker(make_config(synology_destination="/team-folders/other"), client, clock)
     worker.startup()
     assert len(client.listings) == 1
     clock.advance(300)

@@ -2,6 +2,8 @@
 
 [Set up Python](docs/development.md#set-up) · [Run the checks](docs/development.md#run-the-checks) · [See the roadmap](docs/roadmap/README.md)
 
+**In short:** choose an issue, run the checks and open a reviewable PR.
+
 ## Choose where to start
 
 | Change | First step |
@@ -22,7 +24,7 @@
 
 The owner merges after **Unit tests**, **Build uploader image** and
 **Validate docker-compose.yml** pass. SonarCloud and Codecov report separately.
-This is a personal project maintained on a best-effort basis.
+Check the candidate evidence before changing the version. This is a personal project maintained on a best-effort basis.
 
 <details>
 <summary>Why a fork or Dependabot run can skip reporting</summary>

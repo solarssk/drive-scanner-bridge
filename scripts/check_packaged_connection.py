@@ -26,12 +26,18 @@ def respond(request, **kwargs):
         body = request.body.decode()
         name = body.split('filename="')[1].split('"')[0]
         assert "/disposable/" + name in body
-        data = {"name": name, "file_id": "probe-id"}
+        data = {"name": name, "file_id": "probe-id", "revisions": 1}
         destination["probe-id"] = data
     elif method == "delete":
         ids = json.loads(parse_qs(request.body)["files"][0])
-        assert ids == ["probe-id"]
-        del destination[ids[0]]
+        assert ids == ["id:probe-id"]
+        assert parse_qs(request.body)["revisions"] == ["1"]
+        assert parse_qs(request.body)["permanent"] == ["false"]
+        data = {"async_task_id": "cleanup-task"}
+    elif method == "get":
+        assert parse_qs(request.body)["task_id"] == ["cleanup-task"]
+        del destination["probe-id"]
+        data = {"status": "finished", "result": {"errors": None}}
     response = requests.Response()
     response.status_code = 200
     response._content = json.dumps({"success": True, "data": data}).encode()
@@ -52,6 +58,6 @@ with patch.dict(os.environ, settings, clear=True), patch.object(requests.Session
         if result.code:
             raise
 
-assert calls == ["query", "login", "list", "list", "upload", "list", "delete", "logout"]
+assert calls == ["query", "login", "list", "list", "upload", "list", "delete", "get", "list", "logout"]
 assert not destination
 print("Packaged connection check passed")

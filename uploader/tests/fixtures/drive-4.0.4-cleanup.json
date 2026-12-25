@@ -1,0 +1,20 @@
+{
+  "delete": {
+    "success": true,
+    "data": {"async_task_id": "task-1"}
+  },
+  "task": {
+    "success": true,
+    "data": {
+      "progress": 100,
+      "result": {
+        "errors": null,
+        "params": {"permanent": 0},
+        "processed_size": 1,
+        "total_size": 1
+      },
+      "status": "finished",
+      "task_id": "task-1"
+    }
+  }
+}

@@ -59,6 +59,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Renew a rejected Drive v11 listing session once after error 1002. An upload with that error remains uncertain and is never replayed blindly.
+
+- Verify nested Drive destinations by listing the actual folder instead of looking for its name among Team Folder roots.
+
+- Confirm the Drive connection probe cleanup task and verify removal from the test folder instead of assuming a queued deletion succeeded.
+
 - Handle classic SMB1 `WRITE` requests (0x0B) from scanners that set the file
   length during a transfer. Empty probes and incomplete scans stay out of Drive.
 

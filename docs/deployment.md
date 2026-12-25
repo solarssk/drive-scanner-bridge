@@ -1,7 +1,7 @@
 # Deployment
 
 **In short:** test the single-container build on an isolated network and verify delivery in Drive.
-For the published version, use the [0.1.7 instructions](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md).
+For the currently published version, use the [0.1.7 instructions](https://github.com/solarssk/drive-scanner-bridge/blob/0.1.7/docs/deployment.md).
 
 **New installation** · [Requirements](#before-you-start) · [Compose](#install-with-docker-compose) · [Portainer](#install-with-portainer)
 
@@ -40,7 +40,7 @@ For the published version, use the [0.1.7 instructions](https://github.com/solar
 
 ## Choose an install path
 
-Use the same checkout for the image and stack. Build on the target Docker engine.
+Match the image and Compose file to the same revision. For this unreleased candidate, build locally on the target Docker engine.
 Use a separate project, spare address and disposable destination for a rehearsal.
 
 1. Copy [.env.example](../.env.example) to `.env` in a fresh checkout. Set `SMB1_STATIC_IP` (receiver),
@@ -95,10 +95,7 @@ Run the connectivity check before you trust the stack with real scans:
 docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connection
 ```
 
-The check signs in and reads the destination. On 0.1.7, check the folder
-list and warnings even if the command exits successfully. Keep the output
-private because it may contain folder names. In Portainer, run the same
-Python command using the actual container name shown in Portainer.
+The check signs in and reads the destination. Keep the output private. In Portainer, use the same Python module from the [container console](troubleshooting.md#there-is-no-shell-in-the-container).
 
 If you see a login or folder error, [diagnose it](troubleshooting.md#symptoms)
 before scanning.
@@ -107,12 +104,10 @@ before scanning.
 <summary>Optional write test in a disposable Team Folder</summary>
 
 Use a disposable destination for the optional write check. Replace the example
-path with a test folder you control. The check uploads one uniquely named file
-and attempts to delete it. The development build also checks the returned name and ID. If it exits with an error, inspect
-the folder for a leftover test file.
+path with a test folder you control. The check uploads one uniquely named file, verifies its identity and requests removal. It waits for the Drive cleanup task and checks the folder again. This can move the probe to the NAS recycle bin. If it exits with an error, inspect the test folder before retrying.
 
 ```bash
-docker compose exec -e SYNOLOGY_DESTINATION=/team-folders/bridge-test \
+docker compose exec -e SYNOLOGY_DESTINATION=/team-folders/printer/bridge-test \
   -e SCANNER_BRIDGE_TEST_UPLOAD=true drive-uploader \
   python3 -m scanner_drive_bridge.test_connection
 ```
@@ -138,63 +133,17 @@ For a shell-free check in Portainer, see [console commands](troubleshooting.md#t
 | Protocol | SMB1 / NT1 with NTLMv2 (extended or classic setup) |
 
 For a single path field, use `\\192.0.2.20\printshare` with your receiver address.
-The Drive path `/team-folders/printer` belongs in the uploader settings.
+The Drive path `/team-folders/printer` belongs in the uploader settings. For Canon MAXIFY, see [multipart settings](compatibility.md#canon-maxify-setup).
 
 ## Update to a new release
 
-For a rehearsal, restore isolated copies of both volumes and use a spare address.
-Keep the original project and secrets available for rollback.
-
-1. Pause scanning. Check open writes, pending jobs and the actual mounts. Save the old Compose
-   file, stack settings and exact image versions. In the **old** project stop `smb1`, then
-   `drive-uploader`. [Back up the stopped stack](#backup).
-2. Keep the existing project name and volume mappings for an in-place migration.
-   For a copy, map only the restored volumes. Check that no other worker owns them.
-   Confirm that the old receiver released its address.
-3. Follow [image and password setup](#choose-an-install-path). Move the share password out of
-   `SMB_PRT01_PASSWORD` and into its file. If it matched the DSM password, choose a different
-   scanner password and update the printer profile. Keep the old settings in the encrypted backup.
-4. Replace the stack definition. In Compose, run the [preflight](#install-with-docker-compose)
-   and start the service. In Portainer, update the existing stack with the new definition
-   and check all mounts before deploying. Leave the old Samba service stopped.
-5. Check the restored inbox and history. Keep any [unverified delivery](architecture.md#resolve-an-unverified-upload)
-   for reconciliation. Verify a new scan by digest. Keep rollback data until acceptance.
-
-For a published release use the matching Compose file and exact image tag from the
-[release notes](https://github.com/solarssk/drive-scanner-bridge/releases).
+Follow the [migration guide](migration.md#update-to-a-new-release). Preserve both named volumes,
+the old stack and exact image versions. Do not start the new receiver until Samba releases its address.
 
 ## Roll back
 
-Rehearse on isolated copies with synthetic scans, a test destination and a
-spare address. Keep the production inbox and scanner out of the rehearsal.
-
-1. **Record the current installation.** Pause scanning and wait for open writes to finish. Record the current image
-   versions, volume mappings and receiver IP assignment. Check that the previous
-   images, configuration and a verified pre-upgrade [backup](#backup) are available.
-2. **Preserve new arrivals.** Stop the single service and wait for it to exit. Save a **second**, separate backup of the
-   candidate, including its ledger and any new arrivals. Keep both backups intact.
-3. **Restore into isolation.** Restore the pre-upgrade set into fresh volumes. Never point an older uploader
-   at a migrated database. Keep both workers stopped while comparing the two
-   inboxes, ledgers and Drive downloads by SHA-256. A name can be reused.
-4. **Reconcile deliveries.** Hold new or uncertain files outside both inboxes. A retained file may already
-   be in Drive. A pending file in the old snapshot may have reached Drive since
-   the snapshot. Set those copies aside before restarting. If an old retry could
-   replay a confirmed or uncertain delivery, keep the worker stopped until the
-   queue is reconciled. Record each decision and recover only verified missing
-   content, using a distinct name if necessary.
-5. **Return the address.** Check that the candidate has released the receiver address before assigning
-   it to the previous receiver. Start only the restored stack. Verify one
-   synthetic scan by downloading it and comparing its digest. Confirm the
-   queue is accounted for before resuming scanning or retiring any volume.
-
-| Tool | Stop and restore |
-|---|---|
-| Compose | Check `docker compose ps` and the actual mounts. For the two-service stack run `docker compose stop smb1`, then `docker compose stop drive-uploader`. Restore the saved Compose file and settings, verify the restored mounts and address, then run `docker compose up -d`. Never use `down -v`. |
-| Portainer | Check the environment, stack and mounts in Containers. Stop the single service, or Samba then the uploader on 0.1.7. In Stacks, restore the saved definition and settings with the restored volumes. Check the network and image tags before **Update the stack**. Keep the old volumes. |
-
-For a return to plain Samba, restore the original share mapping without an
-uploader. Reconcile files first. Copying the entire inbox into the share can
-duplicate deliveries or overwrite a different scan with the same name.
+Follow the [rollback guide](migration.md#roll-back). Restore the old database from a consistent
+backup, reconcile deliveries and use fresh volumes. Never run the older binary on an upgraded ledger.
 
 ## Backup
 

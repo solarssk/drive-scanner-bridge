@@ -66,9 +66,7 @@ A restart alone keeps the old environment. The reference covers `main`. For 0.1.
 ## Detecting new files
 
 How a file is judged complete is explained in
-[architecture.md](architecture.md#deciding-when-a-file-is-complete). For a slow or flaky
-SMB1 transfer, raise `STABILITY_CHECKS` and `STABILITY_INTERVAL_SECONDS`. The settle time
-is roughly their product.
+[architecture.md](architecture.md#deciding-when-a-file-is-complete). The receiver stages open writes privately. For external inbox writers, increase the two stability settings if needed. After the first observation, the settle time is approximately `(STABILITY_CHECKS - 1) × STABILITY_INTERVAL_SECONDS`, subject to polling. With one check, a readable file may be marked stable on its first observation. For Canon multi-session PDFs the separate 60-second quiet period applies.
 
 | Setting | Default and behavior |
 |---|---|
@@ -109,7 +107,7 @@ content to recognize retained copies even when the scanner reuses a filename.
 |---|---|
 | `HEALTHCHECK_MAX_LOOP_AGE_SECONDS` | `120`. The container is unhealthy if the worker heartbeat is older than this. Points to a stuck process. |
 | `HEALTHCHECK_MAX_BACKLOG_AGE_SECONDS` | `21600` (6 h). The container is unhealthy if the oldest pending file is older than this. Points to a long-lived backlog. |
-| `LOG_LEVEL` | `INFO`. Python log level. Use `DEBUG` to see the raw shape of unexpected API responses. |
+| `LOG_LEVEL` | `INFO`. Python log level. Use `DEBUG` for connection diagnostics. Never share raw logs publicly. |
 
 The check verifies the standard Linux mounts at `/incoming` and `/data`.
 Custom directories are checked for availability and writes without requiring
@@ -129,13 +127,13 @@ Run the check by hand with
 ## Scanner address check
 
 The built-in receiver checks both addresses before accepting scans.
-The 0.1.7 image and its separate Samba service do not enforce these rules.
+These settings apply to the embedded receiver, not the 0.1.7 Samba stack.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMB1_STATIC_IP` | Required | Keep the existing receiver address on `smb1_network`. This is also the only bind address for the embedded receiver. |
 | `SMB1_SCANNER_IP` | Required | Set the printer's fixed source IPv4 address before running the check. Reserve it in DHCP if needed. |
-| `SMB1_MULTIPART_PDF` | `false` | Enable for Canon MAXIFY multi-session PDF scans. See [scanner compatibility](../README.md#scanner-compatibility). |
+| `SMB1_MULTIPART_PDF` | `false` | Enable for Canon MAXIFY multi-session PDF scans. See [scanner compatibility](compatibility.md#canon-maxify-setup). |
 | `SMB1_PASSWORD_FILE` | `/run/secrets/smb1_password` | Used by the deployment check and the [receiver image](roadmap/1.0.0-single-container-smb1.md#test-the-authenticated-receiver). Use one line without a colon. |
 
 Use two distinct IPv4 addresses. Wildcards, hostnames, subnets and port numbers

@@ -50,7 +50,7 @@ reviewed as a dependency. It was rejected:
 When Drive rejects an expired session during a listing, the client signs in
 again and repeats the read once. Writes stay under the uploader's
 [recovery policy](architecture.md#what-happens-after-a-crash). On shutdown
-the worker attempts to sign out and closes the HTTP session.
+the worker attempts to sign out and closes the HTTP session. The optional connectivity probe uses an identity-checked deletion task, waits for completion and checks that the test file is no longer listed.
 
 For another NAS, compare its `discovered Synology API versions` log entry
 with the results above.
@@ -60,11 +60,16 @@ with the results above.
 **Tested without a NAS.** The automated tests mock the Synology API completely and make
 no network calls. CI also runs `docker compose config` and builds the image from scratch.
 
-**Tested on real hardware.** The full pipeline ran end to end against a DSM 7.4.1 /
-Synology Drive Server 4.0.3 instance with a real legacy scanner over SMB1. A scan was
-written over SMB1, detected, stabilized, uploaded through `SYNO.SynologyDrive.Files`, and
-appeared in the Team Folder with no manual `synotifyd-rescan`. Filename conflicts and
-crash-and-restart behavior were also correct under real conditions.
+**Tested on real hardware.** DSM 7.4.1 and Drive Server 4.0.3 / 4.0.4 delivered scans through
+Files API v11 without a manual NAS rescan. The fixtures retain observed fields with synthetic names and IDs.
+
+| Observation | Evidence and handling |
+|---|---|
+| Discovery | [API versions fixture](../uploader/tests/fixtures/drive-4.0.4-discovery.json) |
+| Upload, conflict and listing | [Files fixture](../uploader/tests/fixtures/drive-4.0.4-files.json). Conflicting names can be renamed by Drive. |
+| Logged-out session / denied directory | Both returned code 1002. Renew a listing once; keep an uncertain upload for reconciliation. |
+| Cleanup | [Task fixture](../uploader/tests/fixtures/drive-4.0.4-cleanup.json). Wait for the task and verify removal. |
+| Malformed responses | Synthetic tests, not captured NAS replies. |
 
 ### Checks for a different NAS
 

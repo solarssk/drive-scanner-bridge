@@ -9,7 +9,7 @@ file is complete, and uploads it to Synology Drive. The project overview is in t
 | Follow a scan | Module |
 |---|---|
 | Start the worker | [main.py](scanner_drive_bridge/main.py) |
-| Receive a file in the development build | [smb1_server](scanner_drive_bridge/smb1_server) |
+| Receive a file with the embedded receiver | [smb1_server](scanner_drive_bridge/smb1_server) |
 | Wait for a stable file | [scanner.py](scanner_drive_bridge/scanner.py) |
 | Schedule an upload or retry | [worker.py](scanner_drive_bridge/worker.py) |
 | Check previous deliveries | [state.py](scanner_drive_bridge/state.py) |
@@ -43,7 +43,7 @@ flowchart TD
     B["builder<br/>python:3.13-slim<br/>installs locked dependencies to /deps"] -->|"/deps, user entry,<br/>/incoming, /data"| F["final image<br/>distroless python3-debian13<br/>no shell, runs as 1048:100"]
 ```
 
-Both base images are pinned by digest. Details: [docs/security.md](../docs/security.md#image-build).
+The receiver target also carries the native authentication libraries. Build the default target for actual scans; use the uploader-only target for isolated tests. Both base images are pinned by digest. Details: [docs/security.md](../docs/security.md#image-build).
 
 ## Rules for changes here
 

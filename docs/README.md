@@ -4,9 +4,9 @@
 
 [Project home](../README.md) · [Release history](../CHANGELOG.md) · [Report a security issue](../SECURITY.md)
 
-## Install and test
+## Start here
 
-1. [Check the prerequisites](deployment.md#before-you-start) and reserve a receiver address.
+1. [Check scanner compatibility](compatibility.md) and [check the prerequisites](deployment.md#before-you-start) and reserve a receiver address.
 2. Pick [Docker Compose](deployment.md#install-with-docker-compose) or [Portainer](deployment.md#install-with-portainer).
 3. [Check the Drive account](deployment.md#check-that-it-works) and [send a test page](deployment.md#send-your-first-scan).
 
@@ -17,13 +17,18 @@
 | The scanner reports success but Drive is empty | [Trace the scan](troubleshooting.md#a-scan-did-not-arrive-in-synology-drive) |
 | The container reports `unhealthy` | [Read the health message](troubleshooting.md#the-health-check-reports-unhealthy) |
 | The scanner keeps using the same name | [Keep recent scans](configuration.md#the-local-inbox) |
-| A long scan arrives incomplete | [Adjust the stability checks](configuration.md#detecting-new-files) |
+| A long scan arrives incomplete | [Check multipart behavior](compatibility.md#canon-maxify-setup) and [recover safely](troubleshooting.md#multipart-scan-missing-or-incomplete) |
 | The NAS has a private certificate | [Configure trust](security.md#tls-to-the-nas) |
 | An upload has an uncertain result | [Check delivery before retrying](architecture.md#resolve-an-unverified-upload) |
 
 ## Maintain the installation
 
-[All settings](configuration.md) · [Protect credentials](security.md) · [Back up](deployment.md#backup) · [Upgrade](deployment.md#update-to-a-new-release) · [Roll back](deployment.md#roll-back)
+| Task | Guide |
+|---|---|
+| Settings | [Configuration](configuration.md) |
+| Back up or upgrade | [Backup](deployment.md#backup) · [Migration and rollback](migration.md) |
+| Protect the installation | [Security](security.md) |
+| Device qualification | [Compatibility](compatibility.md) |
 
 ## Understand or change the code
 
