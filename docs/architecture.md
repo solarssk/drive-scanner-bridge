@@ -63,7 +63,7 @@ on hosts with more than one network.
 ## How a file is processed
 
 Detection and stability checks run in memory. SQLite tracks the remaining states.
-The development build adds `unresolved` for uncertain deliveries.
+The `unresolved` state records uncertain deliveries.
 
 ```mermaid
 stateDiagram-v2
@@ -90,17 +90,17 @@ stateDiagram-v2
 ## No duplicates and no lost scans
 
 The worker compares file contents and records delivery before cleanup.
-These rules describe the development build. Keep backups when changing versions.
+Keep backups when changing versions.
 
-| # | Rule | Why |
-|---|---|---|
-| 1 | Files are identified by **content hash**, not by name. | The scanner reuses names such as `SCN_0001.pdf`, so a name cannot answer "did I already handle this". |
-| 2 | A file is deleted **only after** `uploaded` is committed. | A crash in between leaves a harmless local copy, never a lost scan. |
-| 3 | A failed HTTP response does **not** prove the upload failed. | The server may have stored the file before the connection broke. |
-| 4 | `conflict_action=autorename` is a safety net, not the dedup mechanism. | It only covers the scanner reusing a name for different content. |
-| 5 | Identical content means the same document. | The second copy is removed locally and not uploaded again. |
+| Rule | Why |
+|---|---|
+| Files are identified by **content hash**, not by name. | The scanner reuses names such as `SCN_0001.pdf`, so a name cannot answer "did I already handle this". |
+| A file is deleted **only after** `uploaded` is committed. | A crash in between leaves a harmless local copy, never a lost scan. |
+| A failed HTTP response does **not** prove the upload failed. | The server may have stored the file before the connection broke. |
+| `conflict_action=autorename` is a safety net, not the dedup mechanism. | It only covers the scanner reusing a name for different content. |
+| Identical content means the same document. | The second copy is removed locally and not uploaded again. |
 
-Rules 2 and 5 are always logged, for example
+Cleanup and duplicate decisions are logged, for example
 `duplicate content detected ... removing local duplicate without re-upload`. They are
 never silent.
 

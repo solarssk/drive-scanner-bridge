@@ -204,20 +204,85 @@ def test_upload_file_failure_raises():
     assert client.authenticated is False
 
 
-def test_delete_path_looks_up_file_id_then_deletes():
-    client, session = make_client(
-        [
-            _discovery_response(),
-            _login_response(),
-            FakeResponse({"success": True, "data": {"items": [{"name": "test.txt", "file_id": "999"}]}}),
-            FakeResponse({"success": True, "data": {}}),
-        ]
-    )
+def _listing(*items):
+    return FakeResponse({"success": True, "data": {"items": list(items)}})
 
+
+def _task(status, result=None):
+    return FakeResponse({"success": True, "data": {"status": status, "result": result}})
+
+
+def test_delete_path_looks_up_file_id_then_deletes(monkeypatch):
+    from scanner_drive_bridge import synology
+
+    sleeps = []
+    monkeypatch.setattr(synology.time, "sleep", sleeps.append)
+    fixture = json.loads((Path(__file__).parent / "fixtures/drive-4.0.4-cleanup.json").read_text())
+    client, session = make_client([
+        _discovery_response(), _login_response(),
+        _listing({"name": "test.txt", "file_id": "999", "revisions": 1}),
+        FakeResponse(fixture["delete"]),
+        _task("running"), FakeResponse(fixture["task"]), _listing(),
+    ])
     client.delete_path("/team-folders/printer/test.txt", expected_id="999")
+    delete_call = session.calls[3]
+    assert delete_call["data"]["files"] == '["id:999"]'
+    assert delete_call["data"]["revisions"] == 1
+    assert delete_call["data"]["permanent"] == "false"
+    assert session.calls[4]["data"]["task_id"] == "task-1"
+    assert "task_id" not in session.calls[4]["params"]
+    assert sleeps == [1]
+    assert session.calls[-1]["params"]["method"] == "list"
 
-    delete_call = session.calls[-1]
-    assert delete_call["data"]["files"] == '["999"]'
+
+@pytest.mark.parametrize("revisions", [None, -1, True, "1"])
+def test_cleanup_refuses_unknown_revision(revisions):
+    client, session = make_client([
+        _discovery_response(), _login_response(),
+        _listing({"name": "test.txt", "file_id": "999", "revisions": revisions}),
+    ])
+    with pytest.raises(SynologyAPIError, match="missing test file revision"):
+        client.delete_path("/test.txt", expected_id="999")
+    assert len(session.calls) == 3
+
+
+@pytest.mark.parametrize("result", [None, {}, {"async_task_id": ""}, {"async_task_id": 1}])
+def test_cleanup_rejects_missing_task(result):
+    client, _ = make_client([
+        _discovery_response(), _login_response(),
+        _listing({"name": "test.txt", "file_id": "999", "revisions": 1}),
+        FakeResponse({"success": True, "data": result}),
+    ])
+    with pytest.raises(SynologyAPIError, match="task unconfirmed"):
+        client.delete_path("/test.txt", expected_id="999")
+
+
+@pytest.mark.parametrize(("replies", "message"), [
+    ([FakeResponse({"success": True, "data": []})], "invalid test cleanup task"),
+    ([_task("finished", None)], "test cleanup failed"),
+    ([_task("finished", {})], "test cleanup failed"),
+    ([_task("finished", {"errors": ["private-marker"]})], "test cleanup failed"),
+    ([_task("failed")], "test cleanup task failed"),
+    ([_task({"private-marker": 1})], "test cleanup task failed"),
+    ([_task("running")] * 10, "test cleanup task timed out"),
+    ([_task("finished", {"errors": None}), _listing({"name": "test.txt", "file_id": "999"})],
+     "test file still present"),
+    ([_task("finished", {"errors": None}), _listing({"name": "renamed", "file_id": "999"})],
+     "test file still present"),
+])
+def test_cleanup_requires_confirmed_removal(monkeypatch, replies, message):
+    from scanner_drive_bridge import synology
+
+    monkeypatch.setattr(synology.time, "sleep", lambda _: None)
+    client, _ = make_client([
+        _discovery_response(), _login_response(),
+        _listing({"name": "test.txt", "file_id": "999", "revisions": 1}),
+        FakeResponse({"success": True, "data": {"async_task_id": "task-1"}}),
+        *replies,
+    ])
+    with pytest.raises(SynologyAPIError, match=message) as error:
+        client.delete_path("/test.txt", expected_id="999")
+    assert "private-marker" not in str(error.value)
 
 
 def test_delete_path_raises_when_not_found():

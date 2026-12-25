@@ -46,20 +46,23 @@ The tests live in [uploader/tests](../uploader/tests). Release notes come from
 
 ## What the tests cover
 
-Unit tests use a simulated Synology API. Separate CI checks exercise the scanner on an isolated network. Unit tests cover the following cases.
+| Test layer | What it proves |
+|---|---|
+| Unit tests | Wire validation, authentication, quotas, staging, recovery, deduplication and mocked Drive failures. No network. |
+| Independent SMB client | NT1 transfers on both TCP ports. |
+| Packaged receiver | Native authentication, non-root runtime, payload identity and graceful shutdown. Mock Drive. |
+| Compose rehearsal | Fresh and restored volumes, IP handoff and listener isolation. |
+| Physical acceptance | Real scanner, valid PDF, real Drive delivery and digest comparison. |
 
-- file stabilization, including that the settle time is real elapsed time, independent of
-  the polling rate
-- conflict and duplicate handling
-- retry backoff and the escalation to "permanent failure" logging
-- the source file being kept after a failure and removed only after a confirmed upload,
-  or kept and cleaned up after `LOCAL_RETENTION_HOURS` when `DELETE_AFTER_UPLOAD=false`
-- crash and restart safety, including reconciliation against a remote listing
-- parsing of several plausible API response shapes
-- secret handling: never logged, redacted from network-error messages, `_FILE`-based
-  secrets
-- a broken or unreadable file never crashing the worker loop
-- the release-notes script
+Run isolated packaged checks on a Linux Docker host with `smbclient` installed:
+
+```bash
+docker build --target receiver -t scanner-drive-bridge-receiver:ci ./uploader
+bash scripts/check_packaged_receiver.sh --authenticated
+```
+
+The [scripts index](../scripts/README.md) explains the remaining checks.
+A simulated response is not a captured NAS fixture.
 
 ## Dependencies
 

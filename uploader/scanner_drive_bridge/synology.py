@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, BinaryIO, Optional
 
 import requests
@@ -294,11 +295,41 @@ class SynologyDriveClient:
         parent, _, name = path.rpartition("/")
         parent = parent or "/"
         items = self.list_folder(parent)
-        match = next((item for item in items if item.get("name") == name), None)
-        if match is None or not expected_id.strip() or match.get("file_id") != expected_id:
+        matches = [item for item in items if item.get("name") == name]
+        if len(matches) != 1 or not expected_id.strip() or matches[0].get("file_id") != expected_id:
             raise SynologyAPIError("could not verify test file identity")
-        self._call(
+        revision = matches[0].get("revisions")
+        if type(revision) is not int or revision < 0:
+            raise SynologyAPIError("missing test file revision")
+        result = self._call(
             "POST", _CGI_ENTRY, _API_FILES,
             self._version_for(_API_FILES), "delete",
-            data={"files": json.dumps([expected_id]), "permanent": "true"},
+            data={"files": json.dumps(["id:" + expected_id]), "revisions": revision, "permanent": "false"},
         )
+        # Drive Files v11 acknowledges a queued task even when deletion fails.
+        # Require a finished task and a fresh listing before claiming cleanup.
+        task_id = result.get("async_task_id") if isinstance(result, dict) else None
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise SynologyAPIError("test cleanup task unconfirmed")
+        self._confirm_cleanup(task_id)
+        if any(item.get("name") == name or item.get("file_id") == expected_id
+               for item in self.list_folder(parent)):
+            raise SynologyAPIError("test file still present after cleanup")
+
+    def _confirm_cleanup(self, task_id: str) -> None:
+        for attempt in range(10):
+            if attempt:
+                time.sleep(1)
+            task = self._call(
+                "POST", _CGI_ENTRY, "SYNO.SynologyDrive.Tasks", 1, "get", data={"task_id": task_id},
+            )
+            if not isinstance(task, dict):
+                raise SynologyAPIError("invalid test cleanup task")
+            if task.get("status") == "finished":
+                result = task.get("result")
+                if not isinstance(result, dict) or "errors" not in result or result["errors"]:
+                    raise SynologyAPIError("test cleanup failed")
+                return
+            if task.get("status") not in ("running", "waiting", "pending"):
+                raise SynologyAPIError("test cleanup task failed")
+        raise SynologyAPIError("test cleanup task timed out")

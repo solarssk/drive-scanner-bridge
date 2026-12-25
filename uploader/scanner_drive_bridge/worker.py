@@ -84,7 +84,19 @@ class Worker:
         except Exception:
             logger.warning("could not verify destination team folder at startup")
             return
-        name = self._config.synology_destination.rstrip("/").split("/")[-1]
+        destination = self._config.synology_destination.rstrip("/")
+        # TeamFolders lists roots, not nested folders. Check the actual path
+        # for subfolders and non-Team-Folder destinations.
+        parts = destination.split("/")
+        if len(parts) != 3 or parts[1] != "team-folders":
+            try:
+                self._client.list_folder(destination)
+            except Exception:
+                logger.warning("could not verify destination folder at startup")
+            else:
+                logger.info("destination folder verified")
+            return
+        name = parts[-1]
         if any(folder.get("name") == name for folder in folders):
             logger.info("destination team folder '%s' verified", name)
         else:

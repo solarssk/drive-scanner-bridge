@@ -50,7 +50,7 @@ reviewed as a dependency. It was rejected:
 When Drive rejects an expired session during a listing, the client signs in
 again and repeats the read once. Writes stay under the uploader's
 [recovery policy](architecture.md#what-happens-after-a-crash). On shutdown
-the worker attempts to sign out and closes the HTTP session.
+the worker attempts to sign out and closes the HTTP session. The optional connectivity probe uses an identity-checked deletion task, waits for completion and checks that the test file is no longer listed.
 
 For another NAS, compare its `discovered Synology API versions` log entry
 with the results above.
@@ -60,8 +60,7 @@ with the results above.
 **Tested without a NAS.** The automated tests mock the Synology API completely and make
 no network calls. CI also runs `docker compose config` and builds the image from scratch.
 
-**Tested on real hardware.** The full pipeline ran end to end against a DSM 7.4.1 /
-Synology Drive Server 4.0.3 instance with a real legacy scanner over SMB1. A scan was
+**Tested on real hardware.** DSM 7.4.1 / Synology Drive Server 4.0.3 was used for earlier end-to-end testing. Discovery and multi-page delivery were also verified with Drive Server 4.0.4. The [cleanup fixture](../uploader/tests/fixtures/drive-4.0.4-cleanup.json) retains observed task fields with synthetic IDs; other test responses are simulated. A scan was
 written over SMB1, detected, stabilized, uploaded through `SYNO.SynologyDrive.Files`, and
 appeared in the Team Folder with no manual `synotifyd-rescan`. Filename conflicts and
 crash-and-restart behavior were also correct under real conditions.

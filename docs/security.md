@@ -38,8 +38,7 @@ in its temporary filesystem for the lifetime of the receiver.
 
 `secrets/` and `.env` are ignored by git. Only `secrets/.gitkeep` is tracked.
 
-Drive login sends credentials in the POST body. Keep passwords and session IDs
-out of URLs, logs and support tickets.
+Drive login sends credentials in the POST body. Session IDs stay out of URLs; the upload uses the login cookie. Keep passwords, session IDs, filenames and folder names out of public support tickets.
 
 ## Two-factor authentication
 
@@ -62,7 +61,7 @@ unset SYNOLOGY_OTP_CODE
 
 ## TLS to the NAS
 
-The development build enforces the checks below. For the released image, keep verification enabled.
+The 1.0.0 receiver requires verified HTTPS. Keep verification enabled on older images too.
 
 Use the final HTTPS origin in `SYNOLOGY_HOST`, with an optional port and no
 credentials, path, query or fragment. Redirects are rejected. The certificate
@@ -81,7 +80,7 @@ This is the main reason the project has its own API client; see
 
 Set in `docker-compose.yml` for `drive-uploader`:
 
-- Runs as a fixed non-root user, `1048:100`, matching the `prt01` account.
+- Runs as a fixed non-root user, `1048:100`, independent of the DSM login account.
 - Read-only root filesystem. Only `/incoming`, `/data` and a `/tmp` tmpfs are writable.
 - Drop all capabilities and add only `NET_BIND_SERVICE` for ports 139 and 445. Keep `no-new-privileges`.
 - No published host ports or Docker socket. SMB binds to the scanner-facing address only.
@@ -100,7 +99,7 @@ The `Dockerfile` is a multi-stage build:
   for NTLMv2 verification. Both paths require the designated scanner account.
   A failed extended exchange never grants a classic session. A new connection
   must negotiate independently. Guest access, LM-only and NTLMv1 responses are rejected.
-- The final image is [Google's distroless `python3-debian13`](https://github.com/GoogleContainerTools/distroless).
+- The final image uses [Google's distroless `python3-debian13`](https://github.com/GoogleContainerTools/distroless).
   It has no shell, package manager, coreutils or `perl`, so there are no unused operating
   system packages to patch.
 - The builder uses the same Python version (3.13) as the final image, so the compiled

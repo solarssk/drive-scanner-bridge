@@ -19,7 +19,7 @@ docker compose logs --since 15m drive-uploader
 | What you find | What to do next |
 |---|---|
 | No sign of a scanner connection | Check the [server, share and username](deployment.md#send-your-first-scan). |
-| The file is still changing | Let the scan finish. For interrupted transfers, [review the timing](configuration.md#detecting-new-files). |
+| The file is still changing | Let the job finish. Check [multipart timing](compatibility.md#canon-maxify-setup). |
 | Login or upload failed | Match the error in [Symptoms](#symptoms). Keep the original file. |
 | Upload confirmed | Check the selected Team Folder, date prefix and any renamed copy. |
 | Delivery is uncertain | [Verify the existing copy](architecture.md#resolve-an-unverified-upload) before retrying. |
@@ -125,11 +125,22 @@ last part of `SYNOLOGY_DESTINATION` (default `/team-folders/printer`).
 
 ## Uploads succeed but folder verification does not recognize the result
 
-**Cause.** The NAS response has a shape the parser does not know. Parsing is defensive
-(`_extract_items` in `synology.py` accepts several shapes). When none match, it logs the
-keys of the raw response at `DEBUG` level. It never logs file contents or secrets.
+**Cause.** Drive may omit a content digest, return a partial listing or use an unexpected response shape.
+A name and size match cannot prove delivery.
 
-**Fix.** Set `LOG_LEVEL=DEBUG`, reproduce the problem and read the logged keys.
+**Fix.** Follow [unverified delivery recovery](architecture.md#resolve-an-unverified-upload).
+Keep local bytes and the ledger until you compare the remote document by digest.
+Do not enable request-body logging or reset the database.
+
+### Multipart scan missing or incomplete
+
+| Inbox entry | What to do |
+|---|---|
+| `.dsb-*` | Wait for the 60-second quiet window and a valid PDF footer. |
+| `.held-*` | Earlier version retained after an interrupted reopen. Stop the receiver and back up before manual recovery. |
+| `.smb-*.partial` | In-progress transfer. Do not remove while the receiver is active. |
+
+See [Canon compatibility](compatibility.md#canon-maxify-setup). Do not rename hidden partials directly into the upload queue.
 
 ## The health check reports unhealthy
 

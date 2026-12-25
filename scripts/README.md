@@ -16,7 +16,7 @@
 |---|---|
 | [Packaged receiver](check_packaged_receiver.sh) and [Python harness](check_packaged_receiver.py) | Both SMB ports and simulated Drive uploads in the non-root image |
 | [Compose startup](check_compose_receiver.sh) | Fresh and upgraded volumes before and after restart. Checks scanner access, rejection of a second client and closed SMB ports on the Drive network. Drive stays offline. |
-| [Connection check](check_packaged_connection.py) | Installed command with networking disabled |
+| [Connection check](check_packaged_connection.py) | Installed command with mocked Drive, including verified cleanup task and final listing |
 | [SMB client](check_smbclient.py) | Binary uploads on loopback with a NetBIOS session adapter |
 
 See the [workflow jobs](../.github/workflows/README.md#the-jobs-in-ciyml) for the execution order.
