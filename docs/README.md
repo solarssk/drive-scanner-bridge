@@ -17,7 +17,7 @@
 | The scanner reports success but Drive is empty | [Trace the scan](troubleshooting.md#a-scan-did-not-arrive-in-synology-drive) |
 | The container reports `unhealthy` | [Read the health message](troubleshooting.md#the-health-check-reports-unhealthy) |
 | The scanner keeps using the same name | [Keep recent scans](configuration.md#the-local-inbox) |
-| A long scan arrives incomplete | [Check multipart behavior](compatibility.md#canon-maxify-setup) and [recover safely](troubleshooting.md#a-scan-did-not-arrive-in-synology-drive) |
+| A long scan arrives incomplete | [Check multipart behavior](compatibility.md#canon-maxify-setup) and [recover safely](troubleshooting.md#multipart-scan-missing-or-incomplete) |
 | The NAS has a private certificate | [Configure trust](security.md#tls-to-the-nas) |
 | An upload has an uncertain result | [Check delivery before retrying](architecture.md#resolve-an-unverified-upload) |
 

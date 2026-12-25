@@ -54,7 +54,7 @@ The tests live in [uploader/tests](../uploader/tests). Release notes come from
 | Compose rehearsal | Fresh and restored volumes, IP handoff and listener isolation. |
 | Physical acceptance | Real scanner, valid PDF, real Drive delivery and digest comparison. |
 
-Run isolated packaged checks on a Linux Docker host with `smbclient` installed:
+Run isolated packaged checks from the repository root on a Linux Docker host with `smbclient` installed:
 
 ```bash
 docker build --target receiver -t scanner-drive-bridge-receiver:ci ./uploader

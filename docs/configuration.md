@@ -66,7 +66,7 @@ A restart alone keeps the old environment. The reference covers `main`. For 0.1.
 ## Detecting new files
 
 How a file is judged complete is explained in
-[architecture.md](architecture.md#deciding-when-a-file-is-complete). The receiver stages open writes privately. For external inbox writers, increase the two stability settings if needed. The settle time is roughly their product. For Canon multi-session PDFs the separate 60-second quiet period applies.
+[architecture.md](architecture.md#deciding-when-a-file-is-complete). The receiver stages open writes privately. For external inbox writers, increase the two stability settings if needed. After the first observation, the settle time is approximately `(STABILITY_CHECKS - 1) × STABILITY_INTERVAL_SECONDS`, subject to polling. With one check, a readable file may be marked stable on its first observation. For Canon multi-session PDFs the separate 60-second quiet period applies.
 
 | Setting | Default and behavior |
 |---|---|

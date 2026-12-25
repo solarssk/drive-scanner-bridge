@@ -51,6 +51,11 @@ class UploadRejected(SynologyAPIError):
     """Authentication failed before Drive could accept the upload."""
 
 
+def _session_rejected(code: int, method: str) -> bool:
+    """Treat ambiguous Files v11 errors as session failures only for reads."""
+    return code in (_READ_RETRY_CODES if method == "list" else _AUTH_ERROR_CODES)
+
+
 def _extract_items(data: Any) -> list[dict]:
     if isinstance(data, list):
         return data
@@ -160,7 +165,7 @@ class SynologyDriveClient:
             code = error.get("code") if isinstance(error, dict) else None
             if not isinstance(code, int):
                 raise SynologyAPIError("invalid error response")
-            if code in _AUTH_ERROR_CODES or (method == "list" and code in _READ_RETRY_CODES):
+            if _session_rejected(code, method):
                 self._clear_session()
                 if method == "upload":
                     raise UploadRejected("upload authentication rejected", code=code)

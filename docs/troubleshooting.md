@@ -136,7 +136,7 @@ Do not enable request-body logging or reset the database.
 
 | Inbox entry | What to do |
 |---|---|
-| `.dsb-*` | Wait for the 60-second quiet window and a valid PDF footer. |
+| `.dsb-*` | Wait for the 60-second quiet window and a valid PDF footer. If scanning is finished but the PDF remains incomplete and the scanner does not reopen it, stop the receiver, back up the staged file, inspect a copy and rescan if the PDF cannot be opened in full. |
 | `.held-*` | Earlier version retained after an interrupted reopen. Stop the receiver and back up before manual recovery. |
 | `.smb-*.partial` | In-progress transfer. Do not remove while the receiver is active. |
 
