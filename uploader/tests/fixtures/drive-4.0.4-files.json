@@ -1,0 +1,19 @@
+{
+  "upload": {
+    "success": true,
+    "data": {"name": "sample.txt", "file_id": "id-a", "size": 19, "revisions": 0, "type": "file"}
+  },
+  "conflict": {
+    "success": true,
+    "data": {"name": "sample (1).txt", "file_id": "id-b", "size": 19, "revisions": 0, "type": "file"}
+  },
+  "listing": {
+    "success": true,
+    "data": {"items": [
+      {"name": "sample (1).txt", "file_id": "id-b", "size": 19, "revisions": 0, "type": "file"},
+      {"name": "sample.txt", "file_id": "id-a", "size": 19, "revisions": 0, "type": "file"}
+    ]}
+  },
+  "logged_out": {"success": false, "error": {"code": 1002}},
+  "permission_denied": {"success": false, "error": {"code": 1002}}
+}

@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 _AUTH_SESSION_NAME = "SynologyDrive"
 _AUTH_ERROR_CODES = {105, 106, 107, 119}
+_READ_RETRY_CODES = _AUTH_ERROR_CODES | {1002}  # Files v11 returns 1002 after logout.
 
 _API_AUTH = "SYNO.API.Auth"
 _API_FILES = "SYNO.SynologyDrive.Files"
@@ -159,7 +160,7 @@ class SynologyDriveClient:
             code = error.get("code") if isinstance(error, dict) else None
             if not isinstance(code, int):
                 raise SynologyAPIError("invalid error response")
-            if code in _AUTH_ERROR_CODES:
+            if code in _AUTH_ERROR_CODES or (method == "list" and code in _READ_RETRY_CODES):
                 self._clear_session()
                 if method == "upload":
                     raise UploadRejected("upload authentication rejected", code=code)
@@ -244,7 +245,7 @@ class SynologyDriveClient:
         try:
             return self._list_once(api, fields)
         except SynologyAPIError as exc:
-            if exc.code not in _AUTH_ERROR_CODES:
+            if exc.code not in _READ_RETRY_CODES:
                 raise
         self.login()
         return self._list_once(api, fields)

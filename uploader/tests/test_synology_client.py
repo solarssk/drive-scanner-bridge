@@ -388,10 +388,11 @@ def test_bad_login_prevents_upload():
     assert session.calls[-1]["params"]["method"] == "login"
 
 
-def test_read_renews_once_and_closes_session(caplog):
+@pytest.mark.parametrize("code", [119, 1002])
+def test_read_renews_once_and_closes_session(caplog, code):
     caplog.set_level(logging.DEBUG)
     client, session = make_client([
-        _discovery_response(), _login_response("first-marker"), _error_response(119),
+        _discovery_response(), _login_response("first-marker"), _error_response(code),
         _login_response("second-marker"), FakeResponse({"success": True, "data": [{"name": "sample"}]}),
         _error_response(106),
     ], otp_code="otp-marker")
@@ -411,9 +412,10 @@ def test_read_renews_once_and_closes_session(caplog):
             assert marker not in caplog.text
 
 
-def test_repeated_rejection_stops_after_one_renewal():
+@pytest.mark.parametrize("code", [106, 1002])
+def test_repeated_rejection_stops_after_one_renewal(code):
     client, session = make_client([
-        _discovery_response(), _login_response(), _error_response(106), _login_response(), _error_response(106),
+        _discovery_response(), _login_response(), _error_response(code), _login_response(), _error_response(code),
     ])
     with pytest.raises(SynologyAPIError):
         client.list_team_folders()
@@ -430,6 +432,34 @@ def test_read_errors_do_not_trigger_login(response):
     with pytest.raises(SynologyAPIError) as error:
         client.list_folder("/test")
     assert "private-marker" not in str(error.value)
+    assert len(session.calls) == 3
+
+
+def test_drive_v11_upload_conflict_listing_and_logged_out_session():
+    fixture = json.loads((Path(__file__).parent / "fixtures/drive-4.0.4-files.json").read_text())
+    client, session = make_client([
+        _discovery_response(), _login_response(),
+        FakeResponse(fixture["upload"]), FakeResponse(fixture["conflict"]),
+        FakeResponse(fixture["logged_out"]), _login_response("renewed"),
+        FakeResponse(fixture["listing"]),
+    ])
+    original = client.upload_file(BytesIO(b"a"), "sample.txt", "/test")
+    conflict = client.upload_file(BytesIO(b"b"), "sample.txt", "/test")
+    assert original["name"] == "sample.txt"
+    assert conflict["name"] == "sample (1).txt"
+    assert original["file_id"] != conflict["file_id"]
+    assert client.list_folder("/test") == fixture["listing"]["data"]["items"]
+    assert session.calls[-1]["data"]["_sid"] == "renewed"
+
+
+def test_v11_error_1002_during_upload_is_not_an_auth_rejection():
+    fixture = json.loads((Path(__file__).parent / "fixtures/drive-4.0.4-files.json").read_text())
+    client, session = make_client([
+        _discovery_response(), _login_response(), FakeResponse(fixture["permission_denied"]),
+    ])
+    with pytest.raises(SynologyAPIError) as failure:
+        client.upload_file(BytesIO(b"x"), "scan.pdf", "/test")
+    assert not isinstance(failure.value, UploadRejected)
     assert len(session.calls) == 3
 
 
