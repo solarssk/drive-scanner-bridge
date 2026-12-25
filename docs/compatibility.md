@@ -55,7 +55,7 @@ Check [resource limits](architecture.md#the-scanner-side) and [recovery](trouble
 4. Verify the complete document in Drive. Compare bytes by SHA-256 where possible.
 5. Interrupt a scan and confirm an incomplete file does not reach Drive.
 
-[Report compatibility](https://github.com/solarssk/drive-scanner-bridge/issues/new/choose) with model, firmware, protocol and results.
+[Report compatibility](https://github.com/solarssk/drive-scanner-bridge/issues/new?template=compatibility.yml) with model, firmware, protocol and results.
 Do not post credentials, private scans or network identifiers.
 
 ---

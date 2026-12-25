@@ -27,7 +27,7 @@
 
 ## How it works
 
-Many older scanners can send files only over SMB1. Drive Scanner Bridge accepts those scans on a restricted network and uses the Synology Drive API to deliver them over verified HTTPS.
+Older printers and multifunction devices, such as the Canon MAXIFY, may offer **scan to folder** only over SMB1. Drive Scanner Bridge receives those scans on a restricted network and sends documents to Synology Drive over verified HTTPS. You can scan to your NAS without enabling SMB1 on DSM or deploying a separate Samba container.
 
 ```mermaid
 flowchart LR
@@ -59,11 +59,23 @@ See the [architecture guide](docs/architecture.md) for the upload history, retri
 | 2. Install | [Docker Compose](docs/deployment.md#install-with-docker-compose) or [Portainer](docs/deployment.md#install-with-portainer) |
 | 3. Verify | [Check the connection and send a test scan](docs/deployment.md#check-that-it-works) |
 
-The image is available on GHCR:
+For a fresh Docker Compose installation, start with the published release:
 
-```text
-ghcr.io/solarssk/drive-scanner-bridge:1.0.0
+```bash
+git clone --branch 1.0.0 https://github.com/solarssk/drive-scanner-bridge.git
+cd drive-scanner-bridge
+cp .env.example .env
 ```
+
+[Prepare the scanner network and configure the account and password files](docs/deployment.md#choose-an-install-path) before starting:
+
+```bash
+docker compose pull
+docker compose up -d --wait
+docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connection
+```
+
+The published image is [`ghcr.io/solarssk/drive-scanner-bridge:1.0.0`](https://github.com/solarssk/drive-scanner-bridge/pkgs/container/drive-scanner-bridge).
 
 > [!TIP]
 > Already running 0.1.7 with Samba? Follow the [migration and rollback guide](docs/migration.md) before changing your stack.
@@ -75,7 +87,7 @@ ghcr.io/solarssk/drive-scanner-bridge:1.0.0
 | Canon MAXIFY MB5100 series | 4.020 | Physical multi-page PDFs delivered to Drive; release 1.0.0 verified on hardware. |
 | Synology DSM / Drive Server | 7.4.1 / 4.0.4 | Files API v11 verified. |
 
-Other devices must be qualified individually. See [settings, limits and qualification steps](docs/compatibility.md).
+Other devices must be qualified individually. See [settings, limits and qualification steps](docs/compatibility.md), or [report your scanner](https://github.com/solarssk/drive-scanner-bridge/issues/new?template=compatibility.yml).
 
 ## Configuration
 

@@ -1,0 +1,86 @@
+name: Scanner compatibility report
+description: Share a tested model and firmware so other users can make an informed choice
+title: "[Compatibility]: "
+labels: ["documentation"]
+assignees: [solarssk]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping grow the compatibility list. Report only what you tested.
+        Do not include passwords, IP addresses, device serial numbers, private documents,
+        session IDs, or secret files. Report suspected security vulnerabilities privately.
+  - type: input
+    id: model
+    attributes:
+      label: Scanner manufacturer and model
+      placeholder: Canon MAXIFY MB5150
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Scanner firmware
+      placeholder: "4.020 or unknown"
+    validations:
+      required: true
+  - type: input
+    id: bridge-version
+    attributes:
+      label: Drive Scanner Bridge image tag
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: nas-version
+    attributes:
+      label: DSM and Synology Drive Server versions
+      placeholder: "DSM 7.4.1, Drive Server 4.0.4"
+  - type: dropdown
+    id: port
+    attributes:
+      label: Scanner connection port
+      options:
+        - TCP 445
+        - TCP 139
+        - Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: multipart
+    attributes:
+      label: SMB1_MULTIPART_PDF
+      options:
+        - "true"
+        - "false"
+        - Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall result
+      options:
+        - Working
+        - Partially working
+        - Not working
+    validations:
+      required: true
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: Tested successfully
+      description: Select only the checks actually completed.
+      options:
+        - label: Single-page PDF delivered to Synology Drive
+        - label: Multi-page PDF delivered in full
+        - label: Automatic document feeder (ADF)
+        - label: Repeated filename or repeated scan
+        - label: Interrupted scan did not publish an incomplete document
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Details
+      description: Note the result, limitations and any required settings. Do not attach real scanned documents or include private identifiers.
+    validations:
+      required: true
