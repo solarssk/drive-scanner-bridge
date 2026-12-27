@@ -77,7 +77,6 @@ docker compose exec drive-uploader python3 -m scanner_drive_bridge.test_connecti
 
 The published image is [`ghcr.io/solarssk/drive-scanner-bridge:1.0.0`](https://github.com/solarssk/drive-scanner-bridge/pkgs/container/drive-scanner-bridge).
 
-> [!TIP]
 ## Scanner compatibility
 
 | Tested device | Firmware | Result |
